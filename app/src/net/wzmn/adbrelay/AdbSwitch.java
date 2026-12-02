@@ -1,4 +1,4 @@
-package local.adbrelay;
+package net.wzmn.adbrelay;
 
 import android.Manifest;
 import android.content.Context;

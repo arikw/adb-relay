@@ -1,4 +1,4 @@
-package local.adbrelay;
+package net.wzmn.adbrelay;
 
 import android.content.Context;
 import android.provider.Settings;
@@ -28,7 +28,7 @@ final class Guard {
                 + "$T -w -C " + outRule + " 2>/dev/null || $T -w -I " + outRule + " || exit 1; "
                 + "done; echo RULES-OK";
         // Also lets this app turn adb on and off by itself (a development permission only shell can grant).
-        return "su 0 sh -c '" + body + "'; pm grant local.adbrelay android.permission.WRITE_SECURE_SETTINGS";
+        return "su 0 sh -c '" + body + "'; pm grant net.wzmn.adbrelay android.permission.WRITE_SECURE_SETTINGS";
     }
 
     static boolean isApproved(Context c) {

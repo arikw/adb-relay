@@ -1,4 +1,4 @@
-package local.adbrelay;
+package net.wzmn.adbrelay;
 
 import android.app.Notification;
 import android.app.NotificationChannel;
@@ -49,12 +49,12 @@ public class RelayService extends Service {
     static final long GOOD_CALL_MS = 10_000;
     static final long ACTIVE_WINDOW_MS = 10_000;
 
-    static final String ACTION_STOP = "local.adbrelay.STOP";
-    static final String ACTION_CONNECT_NOW = "local.adbrelay.CONNECT_NOW";
-    static final String ACTION_ADB_ON = "local.adbrelay.ADB_ON";
-    static final String ACTION_ADB_OFF = "local.adbrelay.ADB_OFF";
+    static final String ACTION_STOP = "net.wzmn.adbrelay.STOP";
+    static final String ACTION_CONNECT_NOW = "net.wzmn.adbrelay.CONNECT_NOW";
+    static final String ACTION_ADB_ON = "net.wzmn.adbrelay.ADB_ON";
+    static final String ACTION_ADB_OFF = "net.wzmn.adbrelay.ADB_OFF";
     /** Hang up the current call; the computer reconnects (used after approving its new key). */
-    static final String ACTION_REDIAL = "local.adbrelay.REDIAL";
+    static final String ACTION_REDIAL = "net.wzmn.adbrelay.REDIAL";
     static final String CHANNEL_ASK = "ask";
     static final String CHANNEL_WORK = "work";
     static final int NOTIF_WORK_ID = 3;

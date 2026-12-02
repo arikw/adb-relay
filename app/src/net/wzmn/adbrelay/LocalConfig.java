@@ -1,4 +1,4 @@
-package local.adbrelay;
+package net.wzmn.adbrelay;
 
 /** Defaults for a fresh install. The computer's address is set on the app's screen. */
 final class LocalConfig {

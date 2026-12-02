@@ -1,4 +1,4 @@
-package local.adbrelay;
+package net.wzmn.adbrelay;
 
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;

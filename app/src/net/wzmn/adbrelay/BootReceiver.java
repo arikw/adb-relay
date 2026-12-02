@@ -1,4 +1,4 @@
-package local.adbrelay;
+package net.wzmn.adbrelay;
 
 import android.content.BroadcastReceiver;
 import android.content.Context;

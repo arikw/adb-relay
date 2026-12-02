@@ -14,7 +14,7 @@ adb() { podman exec adb-relay-adb adb "$@"; }
 echo "1. connecting over wireless debugging ($W)"
 adb connect "$W"
 sleep 2
-UID_APP=$(adb -s "$W" shell pm list packages -U local.adbrelay | sed -n 's/.*uid:\([0-9]*\).*/\1/p')
+UID_APP=$(adb -s "$W" shell pm list packages -U net.wzmn.adbrelay | sed -n 's/.*uid:\([0-9]*\).*/\1/p')
 [ -n "$UID_APP" ] || { echo "the adb-relay app isn't installed" >&2; exit 1; }
 
 echo "2. guarding port 5555 before opening it: outside -> dropped; inside the phone -> only the app (uid $UID_APP)"
