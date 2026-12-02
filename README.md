@@ -20,18 +20,14 @@ one real phone, with the owner able to see, at a glance, who ran what.
 ## How it works
 
 ```
-  computer (devcontainer)                                phone
- +--------------------------------+                    +------------------------------------+
- | your tools                     |                    | adb-relay app (foreground service) |
- |   phone <project> <adb args>   |                    |   - guards 127.0.0.1:5555          |
- |      |                         |  VPN, mutual TLS   |   - logs every adb service         |
- |      v                         |                    |                                    |
- | adb-relay-adb (adb server)     |                    |                                    |
- |      |                         |                    |                                    |
- |      v  127.0.0.1:5557         |   phone calls out  |                                    |
- | adb-relay-socat <--------------+--------------------+-- app --> adbd 127.0.0.1:5555      |
- |   (port 7000, TLS)             |   to port 7000     |                                    |
- +--------------------------------+                    +------------------------------------+
+ computer (devcontainer)                                            phone
+ ┌──────────────────────────────┐                     ┌────────────────────────────────────┐
+ │ your tools                   │                     │ adb-relay app (foreground service) │
+ │   └─ phone <project> <adb…>  │                     │   │ guards 127.0.0.1:5555          │
+ │        │                     │   VPN, mutual TLS   │   │ logs every adb service         │
+ │ adb-relay-adb (adb server) ──┼── 127.0.0.1:5557    │   ▼                                │
+ │                              │   adb-relay-socat ◄─┼── calls out to :7000 ──► adbd :5555│
+ └──────────────────────────────┘                     └────────────────────────────────────┘
 ```
 
 - **`app/` — the Android app.** A foreground service dials the computer, wraps the call in TLS 1.3 with a
