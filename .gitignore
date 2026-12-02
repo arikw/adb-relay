@@ -1,0 +1,11 @@
+# Secrets and build output
+app/out/
+app/.signing/
+relay/tls/
+app/res/raw/relay_cert.crt
+# Personal / machine-specific (see CLAUDE.local.md)
+CLAUDE.local.md
+local.env
+test-logs/
+docs/handoff-2026-12-02.md
+phone/

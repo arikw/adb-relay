@@ -1,0 +1,14 @@
+#!/bin/sh
+# phone <project> <adb args...>
+# Runs adb against the owner's phone (through the relay, 127.0.0.1:5557) and tells the phone's adb-relay app
+# which project asked, so its "פקודות" tab shows it. Examples:
+#   podman exec adb-relay-adb phone my-project shell getprop ro.build.version.release
+#   podman exec adb-relay-adb phone my-project install -r /tmp/app.apk
+# Before the real command it runs a no-op ": adb-relay project=<name> b64=<command>" on the phone; the
+# command text is base64 so nothing in it can run as part of that no-op.
+set -eu
+[ $# -ge 2 ] || { echo "usage: phone <project> <adb args...>" >&2; exit 2; }
+P=$(printf %s "$1" | tr -c 'A-Za-z0-9._-' '_' | cut -c1-64); shift
+D=$(printf '%s ' "$@" | cut -c1-500 | base64 | tr -d '\n')
+adb -s 127.0.0.1:5557 shell ": adb-relay project=$P b64=$D" >/dev/null 2>&1 || true
+exec adb -s 127.0.0.1:5557 "$@"

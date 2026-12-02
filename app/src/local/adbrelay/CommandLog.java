@@ -1,0 +1,154 @@
+package local.adbrelay;
+
+import android.content.Context;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * What ran on the phone through adb, newest first, kept across restarts (last MAX entries).
+ * An entry is one request: from a project (announced with the computer's `phone <project> ...` wrapper) or
+ * unknown, with the raw adb services that followed it as details.
+ */
+final class CommandLog {
+    static final int MAX = 300;
+    /** adb services that arrive this soon after a project's announcement belong to it. */
+    static final long ATTACH_MS = 15_000;
+    static final String UNKNOWN = "";
+    /** Things this app itself did (switching adb, approving a key, guarding the port). */
+    static final String APP = "this app";
+
+    static final class Entry {
+        long time;
+        String project;   // UNKNOWN if not announced
+        String text;
+        final List<String> details = new ArrayList<>();
+        /** Still taking the services that carry out this announcement (not saved: only matters for seconds). */
+        boolean open;
+    }
+
+    private static final List<Entry> entries = new ArrayList<>();   // newest first
+    private static boolean loaded;
+    private static File file;
+    /** Changes on every update, so the screen knows when to redraw. */
+    static volatile int version;
+
+    static synchronized void init(Context c) {
+        if (loaded) return;
+        loaded = true;
+        file = new File(c.createDeviceProtectedStorageContext().getFilesDir(), "commands.log");
+        try {
+            if (!file.exists()) return;
+            Entry cur = null;
+            for (String line : Files.readAllLines(file.toPath(), StandardCharsets.UTF_8)) {
+                if (line.startsWith("E\t")) {
+                    String[] f = line.split("\t", 4);
+                    if (f.length < 4) continue;
+                    cur = new Entry();
+                    cur.time = Long.parseLong(f[1]);
+                    cur.project = unescape(f[2]);
+                    cur.text = unescape(f[3]);
+                    entries.add(0, cur);
+                } else if (line.startsWith("D\t") && cur != null) {
+                    cur.details.add(unescape(line.substring(2)));
+                }
+            }
+            while (entries.size() > MAX) entries.remove(entries.size() - 1);
+        } catch (Exception ignored) { }
+        version++;
+    }
+
+    static synchronized List<Entry> snapshot() {
+        return new ArrayList<>(entries);
+    }
+
+    /** A project announced what it is about to run. */
+    static synchronized void announce(String project, String text) {
+        Entry e = new Entry();
+        e.time = System.currentTimeMillis();
+        e.project = project;
+        e.text = text;
+        e.open = !APP.equals(project);
+        entries.add(0, e);
+        trimAndSave();
+    }
+
+    /**
+     * A raw adb service ran. If a project announced it a moment ago, it belongs there: an announced shell
+     * command takes exactly the one shell service that matches it; anything else announced (install, push,
+     * pull) takes what follows for a few seconds. Everything else is logged as unknown.
+     */
+    static synchronized void service(String text) {
+        long now = System.currentTimeMillis();
+        Entry last = entries.isEmpty() ? null : entries.get(0);
+        if (last != null && last.open && now - last.time < ATTACH_MS) {
+            boolean shellAnnounced = last.text.startsWith("shell");
+            if (shellAnnounced) {
+                if (norm(text).equals(norm(last.text))) {
+                    last.open = false;          // matched: the header already shows it
+                    version++;
+                    return;
+                }
+            } else {
+                last.details.add(text);
+                trimAndSave();
+                return;
+            }
+        }
+        Entry e = new Entry();
+        e.time = now;
+        e.project = UNKNOWN;
+        e.text = text;
+        entries.add(0, e);
+        trimAndSave();
+    }
+
+    /** "shell: a 'b'" and "shell a b" compare equal. */
+    private static String norm(String t) {
+        String s = t.trim();
+        if (s.startsWith("shell:")) s = s.substring(6);
+        else if (s.startsWith("shell")) s = s.substring(5);
+        return s.replace("'", "").replace("\"", "").trim().replaceAll("\\s+", " ");
+    }
+
+    static synchronized void clear() {
+        entries.clear();
+        trimAndSave();
+    }
+
+    private static void trimAndSave() {
+        while (entries.size() > MAX) entries.remove(entries.size() - 1);
+        version++;
+        if (file == null) return;
+        StringBuilder sb = new StringBuilder();
+        for (int i = entries.size() - 1; i >= 0; i--) {
+            Entry e = entries.get(i);
+            sb.append("E\t").append(e.time).append('\t').append(escape(e.project)).append('\t')
+              .append(escape(e.text)).append('\n');
+            for (String d : e.details) sb.append("D\t").append(escape(d)).append('\n');
+        }
+        try (FileOutputStream out = new FileOutputStream(file)) {
+            out.write(sb.toString().getBytes(StandardCharsets.UTF_8));
+        } catch (Exception ignored) { }
+    }
+
+    private static String escape(String s) {
+        return s.replace("\\", "\\\\").replace("\n", "\\n").replace("\t", "\\t");
+    }
+
+    private static String unescape(String s) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < s.length(); i++) {
+            char ch = s.charAt(i);
+            if (ch == '\\' && i + 1 < s.length()) {
+                char n = s.charAt(++i);
+                sb.append(n == 'n' ? '\n' : n == 't' ? '\t' : n);
+            } else sb.append(ch);
+        }
+        return sb.toString();
+    }
+}
