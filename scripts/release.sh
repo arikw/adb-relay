@@ -25,7 +25,7 @@ nice -n 19 ionice -c3 podman run --rm -v "$PWD:/p:Z" -w /p/app -e NO_DEV_SIGN=1 
 podman run --rm -v "$PWD:/p:Z" -w /p localhost/adb-relay-builder sh -c "
   BT=/opt/android-sdk/build-tools/35.0.0
   \$BT/apksigner sign --alignment-preserved --v4-signing-enabled false \
-    --ks $K/release.keystore --ks-key-alias release --ks-pass file:$K/password --key-pass file:$K/password \
+    --ks $K/release.keystore --ks-key-alias release --ks-pass file:$K/password \
     --out $APK app/out/adb-relay-unsigned.apk
   \$BT/apksigner verify --print-certs $APK | grep -E 'SHA-256'"
 echo "signed $APK  sha256 $(sha256sum "$APK" | cut -d' ' -f1)"
