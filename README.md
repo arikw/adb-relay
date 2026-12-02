@@ -26,7 +26,7 @@ one real phone, with the owner able to see, at a glance, who ran what.
  │   └─ phone <project> <adb…>  │                     │   │ guards 127.0.0.1:5555          │
  │        │                     │   VPN, mutual TLS   │   │ logs every adb service         │
  │ adb-relay-adb (adb server) ──┼── 127.0.0.1:5557    │   ▼                                │
- │                              │   adb-relay-socat ◄─┼── calls out to :7000 ──► adbd :5555│
+ │                              │   adb-relay-socat ◄─┼── calls out to :7000 ─► adbd :5555 │
  └──────────────────────────────┘                     └────────────────────────────────────┘
 ```
 
