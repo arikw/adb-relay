@@ -79,7 +79,11 @@ public class RelayService extends Service {
     static volatile long nextTryAt = 0;
     /** Is there a real network (Wi-Fi or cellular) under the VPN right now. */
     static volatile boolean networkUp = true;
-    /** Last time adb was used, or was seen opening: the idle timer counts from here. */
+    /**
+     * Last time adb was really used (a command opened, or data of a running command, either way), or was
+     * seen opening: the idle timer counts from here. Connecting and authenticating don't count, so a
+     * dropped line that comes back doesn't restart the timer.
+     */
     static volatile long lastUseAt = System.currentTimeMillis();
 
     private volatile boolean running;
@@ -267,8 +271,8 @@ public class RelayService extends Service {
                 long bytesBefore = lastBytesAt;
                 Log.i(TAG, "line open");
                 checkNewComputerSoon();
-                Thread up = pump(adb.getInputStream(), pc.getOutputStream(), pc, adb, null);
-                Thread down = pump(pc.getInputStream(), adb.getOutputStream(), pc, adb, new AdbSniffer());
+                Thread up = pump(adb.getInputStream(), pc.getOutputStream(), pc, adb, new AdbSniffer(false));
+                Thread down = pump(pc.getInputStream(), adb.getOutputStream(), pc, adb, new AdbSniffer(true));
                 up.join();
                 down.join();
                 good = System.currentTimeMillis() - openedAt >= GOOD_CALL_MS || lastBytesAt != bytesBefore;
@@ -427,7 +431,7 @@ public class RelayService extends Service {
                     out.write(buf, 0, n);
                     out.flush();
                     if (sniffer != null) sniffer.feed(buf, 0, n);
-                    lastBytesAt = lastUseAt = System.currentTimeMillis();
+                    lastBytesAt = System.currentTimeMillis();
                 }
             } catch (IOException ignored) {
             } finally {

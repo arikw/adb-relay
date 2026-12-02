@@ -29,6 +29,10 @@ final class AdbSniffer {
     private int hdrPos, payloadLeft, cmd, arg0;
     private final ByteArrayOutputStream payload = new ByteArrayOutputStream();
     private final Set<Integer> syncStreams = new HashSet<>();
+    /** true: computer to phone (logs commands); false: phone to computer (only marks use). */
+    private final boolean fromComputer;
+
+    AdbSniffer(boolean fromComputer) { this.fromComputer = fromComputer; }
 
     void feed(byte[] b, int off, int n) {
         try {
@@ -66,6 +70,8 @@ final class AdbSniffer {
     }
 
     private void message() {
+        if (cmd == A_OPEN || cmd == A_WRTE) RelayService.lastUseAt = System.currentTimeMillis();
+        if (!fromComputer) return;
         byte[] p = payload.toByteArray();
         if (cmd == A_OPEN) {
             String service = new String(p, StandardCharsets.UTF_8).replace("\0", " ").trim();
