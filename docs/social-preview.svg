@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#06261F"/>
+      <stop offset="1" stop-color="#0E7C66"/>
+    </linearGradient>
+    <linearGradient id="screen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0E7C66"/>
+      <stop offset="1" stop-color="#0A5A4A"/>
+    </linearGradient>
+  </defs>
+  <rect width="1280" height="640" fill="url(#bg)"/>
+  <!-- faint grid -->
+  <g stroke="#FFFFFF" stroke-opacity="0.05">
+    <path d="M0 80H1280M0 160H1280M0 240H1280M0 320H1280M0 400H1280M0 480H1280M0 560H1280"/>
+    <path d="M160 0V640M320 0V640M480 0V640M640 0V640M800 0V640M960 0V640M1120 0V640"/>
+  </g>
+
+  <!-- title -->
+  <text x="80" y="165" font-family="DejaVu Sans" font-weight="bold" font-size="104" fill="#FFFFFF">adb-relay</text>
+  <text x="84" y="228" font-family="DejaVu Sans" font-size="34" fill="#E6F7F2">Remote adb to your own Android phone,</text>
+  <text x="84" y="272" font-family="DejaVu Sans" font-size="34" fill="#E6F7F2">from anywhere. No open ports.</text>
+
+  <!-- pills -->
+  <g font-family="DejaVu Sans" font-size="22" fill="#FFFFFF">
+    <rect x="84" y="306" width="166" height="44" rx="22" fill="#FFFFFF" fill-opacity="0.14"/>
+    <text x="106" y="336">mutual TLS</text>
+    <rect x="264" y="306" width="196" height="44" rx="22" fill="#FFFFFF" fill-opacity="0.14"/>
+    <text x="286" y="336">outbound only</text>
+    <rect x="474" y="306" width="226" height="44" rx="22" fill="#FFFFFF" fill-opacity="0.14"/>
+    <text x="496" y="336">per-project log</text>
+  </g>
+
+  <!-- terminal -->
+  <rect x="84" y="400" width="560" height="160" rx="16" fill="#03130F" fill-opacity="0.85"/>
+  <circle cx="112" cy="424" r="7" fill="#FF5F57"/><circle cx="136" cy="424" r="7" fill="#FEBC2E"/><circle cx="160" cy="424" r="7" fill="#28C840"/>
+  <g font-family="DejaVu Sans Mono" font-size="24">
+    <text x="108" y="478" fill="#7EE2C6">$ <tspan fill="#FFFFFF">phone my-project install app.apk</tspan></text>
+    <text x="108" y="522" fill="#9FB8B0">Success</text>
+  </g>
+
+  <!-- tunnel -->
+  <path d="M652 480 C 760 480, 800 330, 912 330" fill="none" stroke="#F5B841" stroke-width="5" stroke-dasharray="14 12" stroke-linecap="round"/>
+  <circle cx="786" cy="412" r="34" fill="#F5B841"/>
+  <rect x="770" y="408" width="32" height="24" rx="4" fill="#06261F"/>
+  <path d="M776 408 V398 a10 10 0 0 1 20 0 V408" fill="none" stroke="#06261F" stroke-width="5"/>
+
+  <!-- phone (the app icon) -->
+  <g transform="translate(920,96)">
+    <rect x="0" y="0" width="250" height="450" rx="38" fill="#FFFFFF"/>
+    <rect x="16" y="52" width="218" height="346" rx="10" fill="url(#screen)"/>
+    <rect x="100" y="22" width="50" height="10" rx="5" fill="#C9D6D2"/>
+    <path d="M58 170 L104 210 L58 250" fill="none" stroke="#FFFFFF" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M124 262 H176" fill="none" stroke="#FFFFFF" stroke-width="16" stroke-linecap="round"/>
+    <rect x="40" y="310" width="96" height="20" rx="10" fill="#FFFFFF" fill-opacity="0.85"/>
+    <rect x="144" y="310" width="66" height="20" rx="10" fill="#F5B841"/>
+    <rect x="40" y="344" width="170" height="12" rx="6" fill="#FFFFFF" fill-opacity="0.35"/>
+  </g>
+</svg>
