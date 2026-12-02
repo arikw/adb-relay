@@ -34,6 +34,27 @@ final class CommandLog {
     private static final List<Entry> entries = new ArrayList<>();   // newest first
     private static boolean loaded;
     private static File file;
+    /** Told when someone starts working on the phone (see started()). */
+    interface Listener { void started(String project, String text); }
+    static volatile Listener listener;
+    /** Quiet this long, and the next command counts as the start of new work. */
+    static final long QUIET_MS = 10 * 60_000;
+    private static long lastActivityAt;
+    private static String lastAlertProject;
+
+    /**
+     * Alerts once per stretch of work: at the first command after QUIET_MS of silence, or when another
+     * project joins in. Not for every command, and not for this app's own actions.
+     */
+    private static void maybeAlert(String project, String text, long previousActivity) {
+        long now = System.currentTimeMillis();
+        if (now - previousActivity > QUIET_MS || !project.equals(lastAlertProject)) {
+            lastAlertProject = project;
+            Listener l = listener;
+            if (l != null) l.started(project, text);
+        }
+    }
+
     /** Changes on every update, so the screen knows when to redraw. */
     static volatile int version;
 
@@ -74,6 +95,11 @@ final class CommandLog {
         e.text = text;
         e.open = !APP.equals(project);
         entries.add(0, e);
+        if (!APP.equals(project)) {
+            long prev = lastActivityAt;
+            lastActivityAt = e.time;
+            maybeAlert(project, text, prev);
+        }
         trimAndSave();
     }
 
@@ -85,6 +111,8 @@ final class CommandLog {
     static synchronized void service(String text) {
         long now = System.currentTimeMillis();
         Entry last = entries.isEmpty() ? null : entries.get(0);
+        long prev = lastActivityAt;
+        lastActivityAt = now;   // any command keeps the current stretch of work going
         if (last != null && last.open && now - last.time < ATTACH_MS) {
             boolean shellAnnounced = last.text.startsWith("shell");
             if (shellAnnounced) {
@@ -104,6 +132,7 @@ final class CommandLog {
         e.project = UNKNOWN;
         e.text = text;
         entries.add(0, e);
+        maybeAlert(UNKNOWN, text, prev);
         trimAndSave();
     }
 

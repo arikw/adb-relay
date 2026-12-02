@@ -107,11 +107,16 @@ public class MainActivity extends Activity {
             return insets;
         });
         setContentView(root);
-        showTab(false);
+        showTab("log".equals(getIntent().getStringExtra("tab")));
 
         if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
         }
+    }
+
+    @Override protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        if ("log".equals(i.getStringExtra("tab"))) showTab(true);
     }
 
     @Override protected void onResume() { super.onResume(); shownLogVersion = -1; handler.post(tick); }

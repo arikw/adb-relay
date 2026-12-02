@@ -56,6 +56,8 @@ public class RelayService extends Service {
     /** Hang up the current call; the computer reconnects (used after approving its new key). */
     static final String ACTION_REDIAL = "local.adbrelay.REDIAL";
     static final String CHANNEL_ASK = "ask";
+    static final String CHANNEL_WORK = "work";
+    static final int NOTIF_WORK_ID = 3;
     static final int NOTIF_ASK_ID = 2;
     /** Encrypt and authenticate the call to the computer (mutual TLS, see Tls). */
     static final boolean USE_TLS = true;
@@ -175,6 +177,7 @@ public class RelayService extends Service {
             return START_STICKY;
         }
         CommandLog.init(this);
+        CommandLog.listener = this::notifyWorkStarted;
         loadComputer(this);
         createChannel();
         startForeground(NOTIF_ID, buildNotification(State.DIALING), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
@@ -296,6 +299,29 @@ public class RelayService extends Service {
                 if (Approver.check(this)) { notifyNewComputer(); return; }
             }
         }, "approver").start();
+    }
+
+    /** A pop-up (no sound) when someone starts working on the phone: which project, and what first. */
+    private void notifyWorkStarted(String project, String text) {
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        NotificationChannel ch = new NotificationChannel(CHANNEL_WORK, "Work started on the phone",
+                NotificationManager.IMPORTANCE_HIGH);
+        ch.setSound(null, null);
+        ch.enableVibration(false);
+        ch.setShowBadge(false);
+        nm.createNotificationChannel(ch);
+        String who = CommandLog.UNKNOWN.equals(project) ? "An unknown client" : project;
+        PendingIntent open = PendingIntent.getActivity(this, 6,
+                new Intent(this, MainActivity.class).putExtra("tab", "log"), PendingIntent.FLAG_IMMUTABLE);
+        nm.notify(NOTIF_WORK_ID, new Notification.Builder(this, CHANNEL_WORK)
+                .setSmallIcon(R.drawable.ic_relay)
+                .setContentTitle(who + " started working on the phone")
+                .setContentText(text)
+                .setStyle(new Notification.BigTextStyle().bigText(text))
+                .setContentIntent(open)
+                .setAutoCancel(true)
+                .setTimeoutAfter(10 * 60_000)
+                .build());
     }
 
     private void notifyNewComputer() {
