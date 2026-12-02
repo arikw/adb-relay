@@ -27,7 +27,7 @@ JAVA
 
 "$BT/aapt2" compile --dir res -o out/res.zip
 "$BT/aapt2" link -I "$JAR" --manifest AndroidManifest.xml \
-  --min-sdk-version 31 --target-sdk-version 35 --version-code 16 --version-name 1.6 \
+  --min-sdk-version 31 --target-sdk-version 35 --version-code 17 --version-name 1.7 \
   --java out/gen -o out/unsigned.apk out/res.zip
 
 javac -nowarn -source 11 -target 11 -encoding UTF-8 -classpath "$JAR" -d out/classes \

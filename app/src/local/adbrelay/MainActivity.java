@@ -65,9 +65,15 @@ public class MainActivity extends Activity {
     private View batteryCard;
     private volatile boolean guardBusy, askBusy;
 
-    private LinearLayout logList;
+    private android.widget.ListView logListView;
+    private LogAdapter logAdapter;
+    private LinearLayout filterRow;
     private TextView logEmpty;
     private int shownLogVersion = -1;
+    /** null = all projects; CommandLog.UNKNOWN = unknown; else a project name. */
+    private String filterProject;
+    private boolean filterRoot;
+    private String shownFilterKey = "";
 
     @Override
     protected void onCreate(Bundle b) {
@@ -276,7 +282,7 @@ public class MainActivity extends Activity {
     }
 
     private View buildLogPage() {
-        LinearLayout page = column(16, 8, 16, 24);
+        LinearLayout page = column(16, 8, 16, 0);
         LinearLayout head = new LinearLayout(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
         head.addView(text("What ran on the phone", 18, cText, true), new LinearLayout.LayoutParams(0, -2, 1));
@@ -284,18 +290,108 @@ public class MainActivity extends Activity {
         clear.setOnClickListener(v -> CommandLog.clear());
         head.addView(clear);
         page.addView(head);
-        TextView hint = text("A project that runs `phone <project> ...` on the computer shows up by name. Anything else shows as \"unknown\".",
+        TextView hint = text("A project that runs `phone <project> ...` on the computer shows up by name.",
                 13, cText2, false);
         hint.setPadding(0, 0, 0, 8 * dp);
         page.addView(hint);
-        logEmpty = text("Nothing has run yet.", 15, cText2, false);
+        android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(this);
+        hs.setHorizontalScrollBarEnabled(false);
+        filterRow = new LinearLayout(this);
+        filterRow.setPadding(0, 0, 0, 8 * dp);
+        hs.addView(filterRow);
+        page.addView(hs);
+        logEmpty = text("Nothing here.", 15, cText2, false);
         logEmpty.setPadding(0, 24 * dp, 0, 0);
         logEmpty.setGravity(Gravity.CENTER_HORIZONTAL);
         page.addView(logEmpty);
-        logList = new LinearLayout(this);
-        logList.setOrientation(LinearLayout.VERTICAL);
-        page.addView(logList);
-        return scroll(page);
+        logListView = new android.widget.ListView(this);
+        logListView.setDivider(null);
+        logListView.setSelector(new android.graphics.drawable.ColorDrawable(0));
+        logListView.setClipToPadding(false);
+        logListView.setPadding(0, 0, 0, 24 * dp);
+        logAdapter = new LogAdapter();
+        logListView.setAdapter(logAdapter);
+        page.addView(logListView, new LinearLayout.LayoutParams(-1, 0, 1));
+        return page;
+    }
+
+    /** One row per entry; rows are recycled, so a long log costs no more than a screenful of views. */
+    private final class LogAdapter extends android.widget.BaseAdapter {
+        List<CommandLog.Entry> items = new java.util.ArrayList<>();
+        final SimpleDateFormat time = new SimpleDateFormat("HH:mm:ss", Locale.ROOT);
+        final SimpleDateFormat date = new SimpleDateFormat("dd/MM HH:mm", Locale.ROOT);
+
+        @Override public int getCount() { return items.size(); }
+        @Override public Object getItem(int i) { return items.get(i); }
+        @Override public long getItemId(int i) { return i; }
+
+        final class Holder { TextView chip, root, when, cmd, det; }
+
+        @Override public View getView(int i, View v, android.view.ViewGroup parent) {
+            Holder h;
+            if (v == null) {
+                LinearLayout c = card();
+                c.setLayoutParams(new android.widget.AbsListView.LayoutParams(-1, -2));
+                c.setPadding(14 * dp, 12 * dp, 14 * dp, 12 * dp);
+                LinearLayout wrap = new LinearLayout(MainActivity.this);
+                wrap.setOrientation(LinearLayout.VERTICAL);
+                wrap.setPadding(0, 0, 0, 10 * dp);
+                h = new Holder();
+                LinearLayout top = new LinearLayout(MainActivity.this);
+                top.setGravity(Gravity.CENTER_VERTICAL);
+                h.chip = text("", 12, 0xFFFFFFFF, true);
+                h.chip.setPadding(10 * dp, 3 * dp, 10 * dp, 3 * dp);
+                top.addView(h.chip);
+                h.root = text("root", 12, 0xFFFFFFFF, true);
+                h.root.setPadding(8 * dp, 3 * dp, 8 * dp, 3 * dp);
+                h.root.setBackground(rounded(cBad, 0));
+                LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(-2, -2);
+                rl.setMarginStart(6 * dp);
+                top.addView(h.root, rl);
+                top.addView(new View(MainActivity.this), new LinearLayout.LayoutParams(0, 1, 1));
+                h.when = text("", 12, cText2, false);
+                top.addView(h.when);
+                c.addView(top);
+                h.cmd = text("", 14, cText, false);
+                h.cmd.setPadding(0, 8 * dp, 0, 0);
+                h.cmd.setMaxLines(8);
+                h.cmd.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                c.addView(h.cmd);
+                h.det = text("", 12, cText2, false);
+                h.det.setTypeface(Typeface.MONOSPACE);
+                h.det.setTextDirection(View.TEXT_DIRECTION_LTR);
+                h.det.setPadding(0, 6 * dp, 0, 0);
+                h.det.setMaxLines(12);
+                h.det.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                c.addView(h.det);
+                c.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
+                wrap.addView(c);
+                wrap.setTag(h);
+                v = wrap;
+            } else {
+                h = (Holder) v.getTag();
+            }
+            CommandLog.Entry e = items.get(i);
+            boolean unknown = CommandLog.UNKNOWN.equals(e.project);
+            boolean app = CommandLog.APP.equals(e.project);
+            h.chip.setText(unknown ? "unknown" : e.project);
+            h.chip.setTextColor(app ? cOnAccent : 0xFFFFFFFF);
+            h.chip.setBackground(rounded(unknown ? cIdle : app ? cAccent : projectColor(e.project), 0));
+            h.root.setVisibility(e.isRoot() ? View.VISIBLE : View.GONE);
+            h.when.setText((DateUtils.isToday(e.time) ? time : date).format(new Date(e.time)));
+            h.cmd.setText(e.text);
+            h.cmd.setTypeface(app ? Typeface.DEFAULT : Typeface.MONOSPACE);
+            h.cmd.setTextDirection(app ? View.TEXT_DIRECTION_FIRST_STRONG : View.TEXT_DIRECTION_LTR);
+            if (e.details.isEmpty()) {
+                h.det.setVisibility(View.GONE);
+            } else {
+                StringBuilder dd = new StringBuilder();
+                for (String d : e.details) { if (dd.length() > 0) dd.append('\n'); dd.append("↳ ").append(d); }
+                h.det.setText(dd);
+                h.det.setVisibility(View.VISIBLE);
+            }
+            return v;
+        }
     }
 
     private void showTab(boolean log) {
@@ -412,49 +508,47 @@ public class MainActivity extends Activity {
     }
 
     private void refreshLog() {
-        if (CommandLog.version == shownLogVersion) return;
+        String key = filterProject + "|" + filterRoot;
+        if (CommandLog.version == shownLogVersion && key.equals(shownFilterKey)) return;
         shownLogVersion = CommandLog.version;
-        List<CommandLog.Entry> list = CommandLog.snapshot();
-        logEmpty.setVisibility(list.isEmpty() ? View.VISIBLE : View.GONE);
-        logList.removeAllViews();
-        SimpleDateFormat time = new SimpleDateFormat("HH:mm:ss", Locale.ROOT);
-        SimpleDateFormat date = new SimpleDateFormat("dd/MM HH:mm", Locale.ROOT);
-        int n = 0;
-        for (CommandLog.Entry e : list) {
-            if (n++ >= 150) break;
-            LinearLayout c = card();
-            c.setPadding(14 * dp, 12 * dp, 14 * dp, 12 * dp);
-            LinearLayout top = new LinearLayout(this);
-            top.setGravity(Gravity.CENTER_VERTICAL);
-            boolean unknown = CommandLog.UNKNOWN.equals(e.project);
-            boolean app = CommandLog.APP.equals(e.project);
-            int chipColor = unknown ? cIdle : app ? cAccent : projectColor(e.project);
-            TextView chip = text(unknown ? "unknown" : e.project, 12, app ? cOnAccent : 0xFFFFFFFF, true);
-            chip.setPadding(10 * dp, 3 * dp, 10 * dp, 3 * dp);
-            chip.setBackground(rounded(chipColor, 0));
-            top.addView(chip);
-            top.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
-            top.addView(text((DateUtils.isToday(e.time) ? time : date).format(new Date(e.time)), 12, cText2, false));
-            c.addView(top);
-            TextView cmd = text(e.text, 14, cText, false);
-            if (!app) {
-                cmd.setTypeface(Typeface.MONOSPACE);
-                cmd.setTextDirection(View.TEXT_DIRECTION_LTR);
-            }
-            cmd.setTextIsSelectable(true);
-            cmd.setPadding(0, 8 * dp, 0, 0);
-            c.addView(cmd);
-            if (!e.details.isEmpty()) {
-                StringBuilder dd = new StringBuilder();
-                for (String d : e.details) { if (dd.length() > 0) dd.append('\n'); dd.append("↳ ").append(d); }
-                TextView det = text(dd.toString(), 12, cText2, false);
-                det.setTypeface(Typeface.MONOSPACE);
-                det.setTextDirection(View.TEXT_DIRECTION_LTR);
-                det.setPadding(0, 6 * dp, 0, 0);
-                c.addView(det);
-            }
-            logList.addView(c);
+        shownFilterKey = key;
+        List<CommandLog.Entry> all = CommandLog.snapshot();
+
+        // filter chips: All, root, then every project seen (unknown last)
+        java.util.LinkedHashSet<String> projects = new java.util.LinkedHashSet<>();
+        boolean anyUnknown = false;
+        for (CommandLog.Entry e : all) {
+            if (CommandLog.UNKNOWN.equals(e.project)) anyUnknown = true; else projects.add(e.project);
         }
+        filterRow.removeAllViews();
+        addFilterChip("All", filterProject == null, v -> { filterProject = null; refreshLog(); });
+        addFilterChip("root only", filterRoot, v -> { filterRoot = !filterRoot; refreshLog(); });
+        for (String p : projects) {
+            addFilterChip(p, p.equals(filterProject), v -> { filterProject = p; refreshLog(); });
+        }
+        if (anyUnknown) addFilterChip("unknown", CommandLog.UNKNOWN.equals(filterProject),
+                v -> { filterProject = CommandLog.UNKNOWN; refreshLog(); });
+
+        List<CommandLog.Entry> shown = new java.util.ArrayList<>();
+        for (CommandLog.Entry e : all) {
+            if (filterProject != null && !filterProject.equals(e.project)) continue;
+            if (filterRoot && !e.isRoot()) continue;
+            shown.add(e);
+        }
+        logAdapter.items = shown;
+        logAdapter.notifyDataSetChanged();
+        logEmpty.setVisibility(shown.isEmpty() ? View.VISIBLE : View.GONE);
+        logEmpty.setText(all.isEmpty() ? "Nothing has run yet." : "Nothing matches this filter.");
+    }
+
+    private void addFilterChip(String label, boolean on, View.OnClickListener click) {
+        TextView c = text(label, 13, on ? cText : cText2, on);
+        c.setPadding(14 * dp, 6 * dp, 14 * dp, 6 * dp);
+        c.setBackground(on ? rounded(cAccentSoft, 0) : rounded(0x00000000, (cText2 & 0x00FFFFFF) | 0x55000000));
+        c.setOnClickListener(click);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.setMarginEnd(8 * dp);
+        filterRow.addView(c, lp);
     }
 
     // ---------------- actions ----------------

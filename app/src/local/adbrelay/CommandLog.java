@@ -22,6 +22,10 @@ final class CommandLog {
     /** Things this app itself did (switching adb, approving a key, guarding the port). */
     static final String APP = "this app";
 
+    static final int MAX_DETAILS = 40;
+    private static final java.util.regex.Pattern SU =
+            java.util.regex.Pattern.compile("(^|[\\s;&|(`'\"])su(\\s|$)");
+
     static final class Entry {
         long time;
         String project;   // UNKNOWN if not announced
@@ -29,6 +33,13 @@ final class CommandLog {
         final List<String> details = new ArrayList<>();
         /** Still taking the services that carry out this announcement (not saved: only matters for seconds). */
         boolean open;
+
+        /** Ran as root: the command or one of its parts goes through `su`. */
+        boolean isRoot() {
+            if (SU.matcher(text).find()) return true;
+            for (String d : details) if (SU.matcher(d).find()) return true;
+            return false;
+        }
     }
 
     private static final List<Entry> entries = new ArrayList<>();   // newest first
@@ -122,7 +133,8 @@ final class CommandLog {
                     return;
                 }
             } else {
-                last.details.add(text);
+                if (last.details.size() < MAX_DETAILS) last.details.add(text);
+                else if (last.details.size() == MAX_DETAILS) last.details.add("… (more not shown)");
                 trimAndSave();
                 return;
             }
@@ -149,20 +161,43 @@ final class CommandLog {
         trimAndSave();
     }
 
+    private static final java.util.concurrent.ScheduledExecutorService saver =
+            java.util.concurrent.Executors.newSingleThreadScheduledExecutor();
+    private static boolean saveQueued;
+
+    /**
+     * Trims and marks a change. Writing to disk happens later on its own thread, at most every 2 s, so a
+     * burst of commands never slows the relay (which calls this from its copying thread).
+     */
     private static void trimAndSave() {
         while (entries.size() > MAX) entries.remove(entries.size() - 1);
         version++;
-        if (file == null) return;
-        StringBuilder sb = new StringBuilder();
-        for (int i = entries.size() - 1; i >= 0; i--) {
-            Entry e = entries.get(i);
-            sb.append("E\t").append(e.time).append('\t').append(escape(e.project)).append('\t')
-              .append(escape(e.text)).append('\n');
-            for (String d : e.details) sb.append("D\t").append(escape(d)).append('\n');
+        if (file == null || saveQueued) return;
+        saveQueued = true;
+        saver.schedule(CommandLog::writeNow, 2, java.util.concurrent.TimeUnit.SECONDS);
+    }
+
+    private static void writeNow() {
+        String text;
+        synchronized (CommandLog.class) {
+            saveQueued = false;
+            StringBuilder sb = new StringBuilder();
+            for (int i = entries.size() - 1; i >= 0; i--) {
+                Entry e = entries.get(i);
+                sb.append("E\t").append(e.time).append('\t').append(escape(e.project)).append('\t')
+                  .append(escape(e.text)).append('\n');
+                for (String d : e.details) sb.append("D\t").append(escape(d)).append('\n');
+            }
+            text = sb.toString();
         }
-        try (FileOutputStream out = new FileOutputStream(file)) {
-            out.write(sb.toString().getBytes(StandardCharsets.UTF_8));
-        } catch (Exception ignored) { }
+        File tmp = new File(file.getPath() + ".tmp");
+        try (FileOutputStream out = new FileOutputStream(tmp)) {
+            out.write(text.getBytes(StandardCharsets.UTF_8));
+            out.getFD().sync();
+        } catch (Exception ignored) {
+            return;
+        }
+        tmp.renameTo(file);
     }
 
     private static String escape(String s) {
