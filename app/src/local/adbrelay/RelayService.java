@@ -70,7 +70,7 @@ public class RelayService extends Service {
     static final int NOTIF_ID = 1;
 
     /** What the line is doing. Read by MainActivity. */
-    enum State { OFF, NO_NETWORK, ADB_CLOSED, WAITING, DIALING, OPEN, ACTIVE }
+    enum State { OFF, NO_NETWORK, ADB_CLOSED, NO_COMPUTER, CERT_PENDING, WAITING, DIALING, OPEN, ACTIVE }
 
     static volatile State state = State.OFF;
     static volatile long lastBytesAt = 0;
@@ -238,7 +238,13 @@ public class RelayService extends Service {
                 adbWasListening = true;
                 lastUseAt = System.currentTimeMillis();
             }
+            if (computerHost == null || computerHost.isEmpty()) {
+                state = State.NO_COMPUTER;      // set on the app's screen; saving it pokes us
+                waitFor(RETRY_MAX_MS);
+                continue;
+            }
             boolean good = false;
+            boolean certPending = false;
             try {
                 state = State.DIALING;
                 Socket raw = new Socket();
@@ -273,11 +279,20 @@ public class RelayService extends Service {
             } catch (Exception e) {
                 lastError = e.getClass().getSimpleName() + ": " + e.getMessage();
                 Log.w(TAG, lastError);
+                for (Throwable t = e; t != null; t = t.getCause()) {
+                    if (t instanceof Tls.Unconfirmed) { certPending = true; break; }
+                }
             } finally {
                 closeQuietly(pcSocket);
                 closeQuietly(adbSocket);
             }
             if (!running) break;
+            if (certPending && Tls.pendingRelayFp != null) {
+                state = State.CERT_PENDING;
+                notifyCertPending();
+                waitFor(RETRY_MAX_MS);          // trusting it on the screen pokes us
+                continue;
+            }
             if (good) retryMs = RETRY_MS;
             long wait = retryMs;
             if (!good) retryMs = Math.min(retryMs * 2, RETRY_MAX_MS);
@@ -321,6 +336,24 @@ public class RelayService extends Service {
                 .setContentIntent(open)
                 .setAutoCancel(true)
                 .setTimeoutAfter(10 * 60_000)
+                .build());
+    }
+
+    private void notifyCertPending() {
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        nm.createNotificationChannel(new NotificationChannel(CHANNEL_ASK, "A new computer asks for access",
+                NotificationManager.IMPORTANCE_HIGH));
+        PendingIntent open = PendingIntent.getActivity(this, 7,
+                new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
+        String t = (Tls.pendingIsChange ? "The computer's certificate CHANGED. " : "")
+                + "Open the app and trust it only if this matches what the computer shows: " + Tls.pendingRelayFp;
+        nm.notify(NOTIF_ASK_ID + 10, new Notification.Builder(this, CHANNEL_ASK)
+                .setSmallIcon(R.drawable.ic_relay)
+                .setContentTitle(Tls.pendingIsChange ? "Computer certificate changed" : "Confirm the computer's certificate")
+                .setContentText(t)
+                .setStyle(new Notification.BigTextStyle().bigText(t))
+                .setContentIntent(open)
+                .setAutoCancel(true)
                 .build());
     }
 
@@ -475,6 +508,8 @@ public class RelayService extends Service {
             case WAITING: return "Remote adb: waiting to retry";
             case NO_NETWORK: return "Remote adb: no network";
             case ADB_CLOSED: return "Remote adb: adb closed";
+            case NO_COMPUTER: return "Remote adb: no computer set";
+            case CERT_PENDING: return "Remote adb: confirm the computer";
             default: return "Remote adb: off";
         }
     }
@@ -487,6 +522,8 @@ public class RelayService extends Service {
             case WAITING: return "The computer " + computerHost + " didn\'t answer. Will try again soon, or tap \"Connect now\".";
             case NO_NETWORK: return "No Wi-Fi and no mobile data. Will connect when a network is back.";
             case ADB_CLOSED: return "adb is closed, so the computer can\'t connect. \"Open adb\" opens it. After a phone restart, the computer has to open it once.";
+            case NO_COMPUTER: return "Enter the computer's address below.";
+            case CERT_PENDING: return "The computer presented a certificate you haven't confirmed. Compare its fingerprint below with the one the computer shows.";
             default: return "The computer can't connect.";
         }
     }

@@ -48,7 +48,7 @@ one real phone, with the owner able to see, at a glance, who ran what.
   rules (put back by the app after every boot) drop connections from outside the phone and refuse every app
   inside the phone except this one. After a reboot adb stays closed until the computer opens it once.
 - **Both ends authenticate.** The relay accepts only the app's certificate; the app accepts only the relay's
-  certificate (built into the app). A wrong address or a stranger on the network gets nowhere and can't
+  certificate (confirmed by you, by fingerprint, on first contact). A wrong address or a stranger on the network gets nowhere and can't
   disconnect the phone.
 - **adb's own keys still apply.** The computer's adb key must be approved on the phone. Because the computer's
   key is kept only in memory, every restart brings a new key, which the owner approves in the app after
@@ -56,42 +56,58 @@ one real phone, with the owner able to see, at a glance, who ran what.
 - **Visible and bounded.** A notification shows the line's state; a pop-up appears when work starts (naming the
   project); the app's log lists every shell command, install, push and pull; adb closes itself after a chosen
   idle time.
-- **Secrets stay out of git.** TLS keys (`relay/tls/`), the app's signing key (`app/.signing/`) and your
-  addresses (`local.env`) are ignored.
+- **Secrets stay out of git.** TLS keys (`relay/tls/`), signing keys (`app/.signing*/`) and your addresses
+  (`local.env`) are ignored. The released APK contains no address and no certificate.
+
+## Install
+
+<a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/arikw/adb-relay"><img src="https://raw.githubusercontent.com/ImranR98/Obtainium/main/assets/graphics/badge_obtainium.png" alt="Get it on Obtainium" height="54"></a>
+
+- **Obtainium**: tap the button on your phone, or add `https://github.com/arikw/adb-relay` in Obtainium; it
+  installs and updates the app from the releases here.
+- **Or** download the APK from [Releases](https://github.com/arikw/adb-relay/releases).
+
+The APK contains nothing about your setup: you enter your computer's address in the app, and confirm your
+computer's certificate the first time it connects.
+
+### The APK is built from this code
+
+Each release is built and signed by the maintainer. GitHub then rebuilds the APK from the release's tag,
+without the signing key, in the same pinned build environment (`build-env/`), checks that the released APK
+is exactly that build plus a signature, and only then attests it. Check a downloaded APK:
+
+    gh attestation verify adb-relay-<version>.apk --repo arikw/adb-relay
+
+Every check is public in the repository's Actions tab (workflow "Verify release").
 
 ## Requirements
 
 - A phone where an adb shell can run `su` (for example a userdebug build): the firewall rules and opening adb on
   TCP need root once per boot. The app never runs as root itself; it asks adbd.
 - A VPN that lets the phone reach the computer (the phone only ever makes outbound connections).
-- On the computer: podman, and an image with Android SDK 35 (build-tools 35.0.0) and JDK 17 to build the app.
+- On the computer: podman.
 
 ## Setup
 
-1. **Addresses.** `cp local.env.example local.env` and fill in the computer's address as the phone reaches it,
-   the relay port, and the phone's Wi-Fi address.
-2. **The relay's TLS key.**
+1. **The relay's TLS key** (the computer's identity; its certificate is public, the key stays here):
 
        mkdir -p relay/tls && cd relay/tls
        openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 7300 \
          -subj /CN=adb-relay-computer -keyout relay.key -out relay.crt
        cat relay.crt relay.key > relay.pem && chmod 600 relay.key relay.pem
+       openssl x509 -in relay.crt -noout -fingerprint -sha256     # you'll compare this on the phone
 
-3. **Build and install the app** (the build bakes in `local.env` and `relay/tls/relay.crt`):
-
-       podman run --rm -v "$PWD:/p:Z" -w /p/app <android-sdk-image> sh build.sh
-       adb install app/out/adb-relay.apk
-
-   Open it, allow notifications, and lift its battery restriction.
-4. **Approve the app in adb** (once): in the app, "Approve this app in adb". It connects to adbd as a client;
+2. **Install the app** (above). Open it, allow notifications, lift its battery restriction, and enter the
+   computer's address (as the phone reaches it over the VPN) and port 7000.
+3. **Approve the app in adb** (once): in the app, "Approve this app in adb". It connects to adbd as a client;
    approve its key on the phone (the system dialog needs a USB cable plugged in), comparing the fingerprint the
    app shows. From then on the app puts the firewall rules back by itself and grants itself the permission to
    switch adb on and off.
-5. **Export the app's TLS certificate** to the computer:
+4. **Export the app's TLS certificate** to the computer:
 
        adb logcat -d -s AdbRelayCert -v raw | sed -n '/BEGIN CERT/,/END CERT/p' > relay/tls/phone.crt
 
-6. **Start the relay** (from the project root):
+5. **Start the relay** (from the project root):
 
        podman run -d --name adb-relay-socat --restart=unless-stopped \
          -p 7000:7000 -p 127.0.0.1:5557:5557 \
@@ -99,13 +115,24 @@ one real phone, with the owner able to see, at a glance, who ran what.
          -d -d -lh OPENSSL-LISTEN:7000,reuseaddr,fork,cert=/relay/tls/relay.pem,cafile=/relay/tls/phone.crt,verify=1,min-version=TLS1.3 \
          EXEC:/relay/call.sh
 
-7. **Start the adb server** (`adb/build.sh` makes the image with `podman run` + `commit`):
+   On its first call the app asks you to trust the computer's certificate: compare the SHA-256 fingerprint it
+   shows with the one from step 1.
+6. **Start the adb server** (`adb/build.sh` makes the image with `podman run` + `commit`):
 
        adb/build.sh
        podman run -d --name adb-relay-adb --network host --restart=unless-stopped \
          --tmpfs /root/.android:rw,size=1m,mode=0700 localhost/adb-relay-adb
 
    Approve its key in the app (next section).
+7. **Scripts** read your addresses from `local.env`: `cp local.env.example local.env` and fill it in.
+
+## Building the app yourself
+
+    build-env/make-image.sh       # the pinned build environment, as localhost/adb-relay-builder
+    podman run --rm -v "$PWD:/p:Z" -w /p/app localhost/adb-relay-builder sh build.sh
+
+`app/out/adb-relay-unsigned.apk` is reproducible (same commit, same bytes); `app/out/adb-relay.apk` is the same
+signed with a local development key. Releases: `scripts/release.sh <version>`.
 
 ## Daily use
 
@@ -134,9 +161,10 @@ one real phone, with the owner able to see, at a glance, who ran what.
 ## Layout
 
     app/        Android app (AndroidManifest.xml, src/, res/, build.sh)
+    build-env/  the pinned build environment (Containerfile, install.sh, make-image.sh)
     relay/      socat relay: call.sh (TLS keys in relay/tls/, not in git)
     adb/        adb server image: entrypoint.sh, the phone wrapper, build.sh
-    scripts/    after-reboot.sh, longrun-test.sh
+    scripts/    after-reboot.sh, longrun-test.sh, release.sh
     docs/       social preview image, screenshots
 
 ## License

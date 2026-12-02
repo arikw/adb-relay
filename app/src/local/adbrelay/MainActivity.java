@@ -57,7 +57,8 @@ public class MainActivity extends Activity {
     private TextView adbTitle, adbDetail;
     private Button adbButton;
     private Spinner idleSpinner;
-    private View askCard;
+    private View askCard, certCard;
+    private TextView certDetail, pcCert;
     private TextView askDetail;
     private Button askApprove;
     private TextView guardTitle, guardDetail;
@@ -171,6 +172,21 @@ public class MainActivity extends Activity {
         askCard = ask;
         page.addView(ask);
 
+        LinearLayout cert = card();
+        cert.setBackground(rounded(cAccentSoft, 0));
+        cert.addView(text("Trust this computer?", 18, cText, true));
+        certDetail = text("", 15, cText, false);
+        certDetail.setTextIsSelectable(true);
+        certDetail.setPadding(0, 8 * dp, 0, 12 * dp);
+        cert.addView(certDetail);
+        Button trust = filledButton("Trust this certificate");
+        trust.setOnClickListener(v -> {
+            if (Tls.trustPending(getApplicationContext())) RelayService.connectNow(this);
+        });
+        cert.addView(trust);
+        certCard = cert;
+        page.addView(cert);
+
         LinearLayout adb = card();
         adbTitle = text("", 18, cText, true);
         adb.addView(adbTitle);
@@ -264,6 +280,13 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, -2);
         slp.topMargin = 8 * dp;
         pc.addView(save, slp);
+        pcCert = text("", 13, cText2, false);
+        pcCert.setTextIsSelectable(true);
+        pcCert.setPadding(0, 12 * dp, 0, 0);
+        pc.addView(pcCert);
+        Button forget = textButton("Forget the trusted certificate");
+        forget.setOnClickListener(v -> { Tls.forget(getApplicationContext()); RelayService.connectNow(this); });
+        pc.addView(forget);
         page.addView(pc);
 
         LinearLayout battery = card();
@@ -417,7 +440,8 @@ public class MainActivity extends Activity {
         switch (s) {
             case ACTIVE: case OPEN: color = cOk; break;
             case DIALING: case WAITING: case NO_NETWORK: color = cWarn; break;
-            case ADB_CLOSED: color = cIdle; break;
+            case ADB_CLOSED: case NO_COMPUTER: color = cIdle; break;
+            case CERT_PENDING: color = cWarn; break;
             default: color = cBad;
         }
         dot.setBackground(circle(color));
@@ -491,6 +515,20 @@ public class MainActivity extends Activity {
         guardButton.setEnabled(!guardBusy);
         askCheck.setEnabled(!askBusy);
 
+        String pfp = Tls.pendingRelayFp;
+        certCard.setVisibility(pfp != null ? View.VISIBLE : View.GONE);
+        if (pfp != null) {
+            certDetail.setText((Tls.pendingIsChange
+                    ? "The computer presented a DIFFERENT certificate than the trusted one. Trust it only if you "
+                      + "replaced the computer's key yourself.\n\n"
+                    : "First contact with this computer. ")
+                    + "Trust it only if this SHA-256 fingerprint matches the computer's "
+                    + "(openssl x509 -in relay/tls/relay.crt -noout -fingerprint -sha256):\n" + pfp);
+        }
+        String tfp = Tls.trustedFingerprint(this);
+        pcCert.setText(tfp == null ? "No certificate trusted yet: the first connection will ask."
+                : "Trusted certificate (SHA-256):\n" + tfp);
+
         boolean exempt = getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName());
         batteryCard.setVisibility(exempt ? View.GONE : View.VISIBLE);
     }
@@ -503,6 +541,8 @@ public class MainActivity extends Activity {
             case WAITING: return "Waiting to retry";
             case NO_NETWORK: return "No network";
             case ADB_CLOSED: return "adb closed";
+            case NO_COMPUTER: return "No computer set";
+            case CERT_PENDING: return "Confirm the computer";
             default: return "Off";
         }
     }

@@ -1,6 +1,8 @@
 # Secrets and build output
 app/out/
 app/.signing/
+app/.signing-release/
+dist/
 relay/tls/
 app/res/raw/relay_cert.crt
 # Personal / machine-specific (see CLAUDE.local.md)

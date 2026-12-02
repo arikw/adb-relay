@@ -1,0 +1,73 @@
+# Builds the app from the released tag's source, without the signing key, and checks that the APK
+# attached to the release is exactly that build plus a signature. When it is, GitHub attests the
+# released APK as built from this commit, which anyone can check:
+#
+#   gh attestation verify adb-relay-<version>.apk --repo arikw/adb-relay
+name: Verify release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to verify (for example v1.0.0)
+        required: true
+
+permissions:
+  contents: read
+  id-token: write
+  attestations: write
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - name: Build environment (the same image the release is built in)
+        run: docker build -t adb-relay-builder build-env
+
+      - name: Build from source, unsigned
+        run: |
+          VERSION="${TAG#v}"
+          IFS=. read -r MA MI PA <<< "$VERSION"
+          docker run --rm -v "$PWD:/p" -w /p/app -e NO_DEV_SIGN=1 \
+            -e VERSION_NAME="$VERSION" -e VERSION_CODE="$((MA * 10000 + MI * 100 + PA))" \
+            adb-relay-builder sh build.sh
+          cp app/out/adb-relay-unsigned.apk built-unsigned.apk
+
+      - name: Download the released APK
+        run: |
+          VERSION="${TAG#v}"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "adb-relay-$VERSION.apk"
+          mv "adb-relay-$VERSION.apk" released.apk
+
+      - name: Compare (the released APK must be this build plus its signature)
+        run: |
+          pip install --quiet apksigcopier==1.1.1
+          apksigcopier copy released.apk built-unsigned.apk rebuilt-signed.apk
+          if cmp -s rebuilt-signed.apk released.apk; then
+            echo "The released APK is identical to the build from $TAG, apart from its signature." | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "MISMATCH: the released APK differs from the build from $TAG." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          {
+            echo
+            echo '| File | SHA-256 |'
+            echo '|---|---|'
+            echo "| released APK | \`$(sha256sum released.apk | cut -d' ' -f1)\` |"
+            echo "| built here, unsigned | \`$(sha256sum built-unsigned.apk | cut -d' ' -f1)\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          mv released.apk "adb-relay-${TAG#v}.apk"
+
+      - name: Attest the released APK as built from this commit
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: adb-relay-*.apk

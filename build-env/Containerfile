@@ -1,0 +1,8 @@
+# The app's build environment: JDK 17 (pinned by digest) + Android SDK 35 (build-tools 35.0.0).
+# The release is built here locally (make-image.sh makes the same image) and again on GitHub, which checks
+# that both builds are identical apart from the signature.
+FROM docker.io/library/eclipse-temurin@sha256:577fa5d980cb739487b0799a26f1acedcb0eb5b2987db536c14419ada7338521
+COPY install.sh /tmp/install.sh
+RUN sh /tmp/install.sh && rm /tmp/install.sh
+ENV ANDROID_HOME=/opt/android-sdk
+WORKDIR /p/app
