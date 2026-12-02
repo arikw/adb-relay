@@ -31,7 +31,7 @@ podman run --rm -v "$PWD:/p:Z" -w /p localhost/adb-relay-builder sh -c "
 echo "signed $APK  sha256 $(sha256sum "$APK" | cut -d' ' -f1)"
 
 git tag -a "v$V" -m "adb-relay $V"
-git push origin "v$V"
+git -c credential.helper= -c credential.helper="!gh auth git-credential" push https://github.com/arikw/adb-relay.git "v$V"
 gh release create "v$V" "$APK" --repo arikw/adb-relay --title "adb-relay $V" --notes-file - <<EOF
 ## Install
 
