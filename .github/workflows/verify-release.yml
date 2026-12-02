@@ -31,7 +31,7 @@ jobs:
           ref: ${{ env.TAG }}
 
       - name: Build environment (the same image the release is built in)
-        run: docker build -t adb-relay-builder build-env
+        run: docker build -t adb-relay-builder -f build-env/Containerfile build-env
 
       - name: Build from source, unsigned
         run: |
