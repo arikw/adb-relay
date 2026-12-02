@@ -9,3 +9,6 @@ local.env
 test-logs/
 docs/handoff-2026-12-02.md
 phone/
+# Instructions for Claude Code sessions (kept local, not published)
+CLAUDE.md
+docs/memory/

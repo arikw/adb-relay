@@ -137,4 +137,12 @@ one real phone, with the owner able to see, at a glance, who ran what.
     relay/      socat relay: call.sh (TLS keys in relay/tls/, not in git)
     adb/        adb server image: entrypoint.sh, the phone wrapper, build.sh
     scripts/    after-reboot.sh, longrun-test.sh
-    docs/       social preview image, project memory
+    docs/       social preview image, screenshots
+
+## License
+
+Copyright (C) 2026 Arik W. (https://wzmn.net)
+
+Free software under the **GNU General Public License v3.0 or later** ([`LICENSE`](LICENSE)). A
+commercial license is available on request: [open an issue](https://github.com/arikw/adb-relay/issues).
+Details: [`LICENSING.md`](LICENSING.md). Contributions: [`CONTRIBUTING.md`](CONTRIBUTING.md).
