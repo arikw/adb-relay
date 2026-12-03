@@ -143,7 +143,7 @@ public class MainActivity extends Activity {
         if ("log".equals(i.getStringExtra("tab"))) showTab(1);
     }
 
-    @Override protected void onResume() { super.onResume(); shownLogVersion = -1; handler.post(tick); }
+    @Override protected void onResume() { super.onResume(); Root.forget(); shownLogVersion = -1; handler.post(tick); }
     @Override protected void onPause() { handler.removeCallbacks(tick); super.onPause(); }
 
     // ---------------- pages ----------------
@@ -563,7 +563,7 @@ public class MainActivity extends Activity {
         steps[2].done = hostSet;
         steps[3].done = RelayService.adbUp || approved;
         steps[4].done = trusted;
-        steps[5].done = approved;
+        steps[5].done = approved || !Root.available();   // without root the app doesn't use its adb key
         steps[6].done = p.getBoolean(RelayService.PREF_COMPUTER_USED, false);
 
         // Set up before this screen existed (approved, trusted, connected): no need to walk through it again.
@@ -844,7 +844,8 @@ public class MainActivity extends Activity {
         }
         String last = RelayService.prefs(this).getString("last_switch", "");
         if (!last.isEmpty()) ad.append("\nLast: ").append(last);
-        if (!can) ad.append("\nThe app can't switch adb yet; it gets the permission by itself on its next adb connection.");
+        if (!can) ad.append("\nThe app can't switch adb yet; after-reboot.sh gives it the permission.");
+        if (!Root.available()) ad.append("\nNo protection on this phone (no root): see Settings.");
         adbDetail.setText(ad);
         adbButton.setText(adbOn ? "Close adb now" : "Open adb");
         adbButton.setEnabled(can);
@@ -859,23 +860,33 @@ public class MainActivity extends Activity {
         }
 
         boolean approved = Guard.isApproved(this);
-        boolean on = Guard.rulesOk || Guard.doneThisBoot(this);
-        guardTitle.setText(on ? "Protection: on" : "Protection: off");
-        protOffCard.setVisibility(on ? View.GONE : View.VISIBLE);
+        boolean root = Root.available();
+        boolean on = root && (Guard.rulesOk || Guard.doneThisBoot(this));
+        guardTitle.setText(on ? "Protection: on" : root ? "Protection: off" : "Protection: not available (no root)");
+        protOffCard.setVisibility(on || !root ? View.GONE : View.VISIBLE);
         StringBuilder gd = new StringBuilder();
-        if (on) gd.append("Only this app can connect to adb on the phone, and only from inside the phone.");
+        if (!root) gd.append("Guarding adb needs root (su from adb's shell), which this phone doesn't have. So while adb "
+                + "is open, it listens on every network the phone is on, not only inside the phone, and any app on "
+                + "the phone can reach it. What still keeps them out is adb's key approval: only a computer whose key "
+                + "you approved gets in. Keep adb closed when you don't use it, and the auto-close time short.\n"
+                + "A new computer's key is approved by the phone's own \"Allow debugging?\" question (on some phones "
+                + "only with a USB cable plugged in), or by pairing it in Wireless debugging.");
+        else if (on) gd.append("Only this app can connect to adb on the phone, and only from inside the phone.");
         else if (!approved) gd.append("The app needs adb approval once (USB cable or pairing) to turn protection on after every restart.");
         else gd.append("Turns on when adb opens.");
-        gd.append("\nThis app's key fingerprint: ").append(AdbClient.fingerprint());
-        if (guardBusy) gd.append("\nConnecting to adb…");
-        else if (!Guard.status.isEmpty()) gd.append("\n").append(Guard.status);
-        if (fp == null) {
+        if (root) {
+            gd.append("\nThis app's key fingerprint: ").append(AdbClient.fingerprint());
+            if (guardBusy) gd.append("\nConnecting to adb…");
+            else if (!Guard.status.isEmpty()) gd.append("\n").append(Guard.status);
+        }
+        if (root && fp == null) {
             if (askBusy) gd.append("\nChecking…");
             else if (!Approver.status.isEmpty()) gd.append("\n").append(Approver.status);
         }
         guardDetail.setText(gd);
-        guardButton.setVisibility(!approved && !on ? View.VISIBLE : View.GONE);
+        guardButton.setVisibility(root && !approved && !on ? View.VISIBLE : View.GONE);
         guardButton.setEnabled(!guardBusy);
+        askCheck.setVisibility(root ? View.VISIBLE : View.GONE);
         askCheck.setEnabled(!askBusy);
 
         String pfp = Tls.pendingRelayFp;

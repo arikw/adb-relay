@@ -6,6 +6,8 @@
 # then `docker exec adb-relay-adb adb pair <phone LAN IP>:<pairing port> <code>`).
 # The first time (or after the app was reinstalled) it also approves the app's adb key, and copies the app's
 # TLS certificate to relay/tls/phone.crt (the one phone the relay lets in) and restarts the relay.
+# Without root on the phone (no `su` for adb's shell) it opens adb with `adb tcpip`, without the guard rules:
+# adb then listens on every network the phone is on while it's open (see the README).
 # Uses podman if it is installed, docker otherwise.
 # Usage: scripts/after-reboot.sh <wireless-debugging port>
 set -eu
@@ -22,6 +24,9 @@ adb connect "$W"
 sleep 2
 UID_APP=$(adb -s "$W" shell pm list packages -U $PKG | sed -n 's/.*uid:\([0-9]*\).*/\1/p')
 [ -n "$UID_APP" ] || { echo "the adb-relay app isn't installed" >&2; exit 1; }
+# Root: su for adb's shell. `setprop debug.adbrelay.noroot 1` makes a rooted phone act as one without (to try it).
+ROOT_OK=$(adb -s "$W" shell 'if [ "$(getprop debug.adbrelay.noroot)" != 1 ] && command -v su >/dev/null; then echo yes; else echo no; fi' | tr -d '\r')
+[ "$ROOT_OK" = yes ] || echo "   no root on the phone: adb opens without the guard rules (see the README)"
 
 # The app prints its adb key and its TLS certificate (both public) through dumpsys; its service has to run.
 DUMP=$(adb -s "$W" shell dumpsys activity service $PKG/.RelayService | tr -d '\r')
@@ -35,8 +40,12 @@ CERT=$(printf '%s\n' "$DUMP" | awk '
   echo "couldn't read the app's key and certificate: open the app (it must be on), then run this again" >&2; exit 1; }
 
 echo "2. the app: its adb key approved, and allowed to switch adb on and off"
-adb -s "$W" shell "su 0 sh -c 'F=/data/misc/adb/adb_keys; grep -qF $KEY \$F && echo \"   already approved\" \
-  || { echo \"$KEY adb-relay-app@phone\" >> \$F && echo \"   approved its key\"; }'"
+if [ "$ROOT_OK" = yes ]; then
+  adb -s "$W" shell "su 0 sh -c 'F=/data/misc/adb/adb_keys; grep -qF $KEY \$F && echo \"   already approved\" \
+    || { echo \"$KEY adb-relay-app@phone\" >> \$F && echo \"   approved its key\"; }'"
+else
+  echo "   (no root: the app doesn't need its own key approved)"
+fi
 adb -s "$W" shell pm grant $PKG android.permission.WRITE_SECURE_SETTINGS
 
 echo "3. the relay: lets in only this app's certificate"
@@ -51,6 +60,11 @@ else
   "$CT" stop adb-relay-socat >/dev/null && "$CT" start adb-relay-socat >/dev/null
 fi
 
+if [ "$ROOT_OK" != yes ]; then
+  echo "4. no root: no guard rules"
+  echo "5. opening adb on port 5555 (adb tcpip; the wireless connection drops here; that's expected)"
+  adb -s "$W" tcpip 5555 || true
+else
 echo "4. guarding port 5555 before opening it: outside -> dropped; inside the phone -> only the app (uid $UID_APP)"
 adb -s "$W" shell "su 0 sh -c '
   for T in iptables ip6tables; do
@@ -61,6 +75,7 @@ adb -s "$W" shell "su 0 sh -c '
 
 echo "5. opening adb on port 5555 and restarting adbd (the wireless connection drops here; that's expected)"
 adb -s "$W" shell 'su 0 setprop service.adb.listen_addrs tcp:5555; su 0 setprop ctl.restart adbd' || true
+fi
 adb disconnect "$W" >/dev/null 2>&1 || true
 
 echo "6. waiting for the app to call in"

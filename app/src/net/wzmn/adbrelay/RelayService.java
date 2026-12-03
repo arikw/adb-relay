@@ -251,11 +251,11 @@ public class RelayService extends Service {
     private void relayLoop() {
         while (running) {
             // After a boot, put the firewall rules back first, before anything else (needs our approved adb key).
-            if (Guard.isApproved(this) && (!Guard.doneThisBoot(this) || !AdbSwitch.canControl(this))
+            if (Root.available() && Guard.isApproved(this) && (!Guard.doneThisBoot(this) || !AdbSwitch.canControl(this))
                     && adbListening()) Guard.apply(this, false);
             // Not approved yet: the computer may have approved our key (after-reboot.sh). Look now and then,
             // without asking (no dialog); success marks the app approved.
-            if (!Guard.isApproved(this) && System.currentTimeMillis() - lastApprovalLook > 30_000 && adbListening()) {
+            if (Root.available() && !Guard.isApproved(this) && System.currentTimeMillis() - lastApprovalLook > 30_000 && adbListening()) {
                 lastApprovalLook = System.currentTimeMillis();
                 Guard.apply(this, false);
             }
@@ -348,6 +348,7 @@ public class RelayService extends Service {
      * (e.g. after the computer restarted) and, if so, asks the owner in a notification.
      */
     private void checkNewComputerSoon() {
+        if (!Root.available()) return;          // approving a key from here needs root; the phone asks itself
         new Thread(() -> {
             for (long delay : new long[]{6_000, 15_000}) {
                 sleep(delay);

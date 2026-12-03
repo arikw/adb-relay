@@ -59,6 +59,20 @@ one real phone, with the owner able to see, at a glance, who ran what.
 - **Secrets stay out of git.** TLS keys (`relay/tls/`), signing keys (`app/.signing*/`) and your addresses
   (`local.env`) are ignored. The released APK contains no address and no certificate.
 
+### Without root
+
+The firewall rules and approving keys from the app need root (`su` for adb's shell). Without it, the rest works
+the same, with less protection, and the app says so on its Settings tab:
+
+- **While adb is open, it listens on every network the phone is on,** not only inside the phone, and any app on
+  the phone can reach it. `scripts/after-reboot.sh` opens it with `adb tcpip 5555`. What keeps others out is
+  adb's key approval alone: only a computer whose key you approved gets in. Keep adb closed when you don't use
+  it, and the auto-close time short.
+- **A new computer key is approved on the phone itself:** its "Allow debugging?" question (some phones, GrapheneOS
+  among them, show it only with a USB cable plugged in), or pairing in Wireless debugging at home. So keep the
+  computer's key across restarts: run the adb container with `-v adb-relay-key:/root/.android` instead of the
+  `--tmpfs` line, and approve it once.
+
 ## Install
 
 <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/arikw/adb-relay"><img src="https://raw.githubusercontent.com/ImranR98/Obtainium/main/assets/graphics/badge_obtainium.png" alt="Get it on Obtainium" height="54"></a>
@@ -82,8 +96,9 @@ Every check is public in the repository's Actions tab (workflow "Verify release"
 
 ## Requirements
 
-- A phone where an adb shell can run `su` (for example a userdebug build): the firewall rules and opening adb on
-  TCP need root once per boot. The app never runs as root itself; it asks adbd.
+- Best: a phone where an adb shell can run `su` (for example a userdebug build), for the firewall rules that
+  guard adb, and for approving new computer keys from anywhere. The app never runs as root itself; it asks
+  adbd. Without root it works with less protection: see [Without root](#without-root).
 - A VPN that lets the phone reach the computer (the phone only ever makes outbound connections).
 - On the computer: Docker, or Podman: the commands below are written for Docker, and work the same with
   `podman` in place of `docker`. The scripts use Podman when it is installed, Docker otherwise.
