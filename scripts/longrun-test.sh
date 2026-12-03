@@ -8,11 +8,12 @@ set -u
 . "$(dirname "$0")/../local.env"
 LOG=$1; DURATION=${2:-14400}; INTERVAL=${3:-300}
 ADB=adb
+CT=$(command -v podman >/dev/null 2>&1 && echo podman || echo docker)   # podman if installed, else docker
 end=$(( $(date +%s) + DURATION ))
 echo "# start $(date '+%F %T'), duration ${DURATION}s, interval ${INTERVAL}s" >> "$LOG"
 while [ "$(date +%s)" -lt "$end" ]; do
   t0=$(date +%s)
-  out=$(timeout 60 podman exec adb-relay-adb sh -c "
+  out=$(timeout 60 "$CT" exec adb-relay-adb sh -c "
     $ADB devices | grep -q '^127.0.0.1:5557[[:space:]]*device' || $ADB connect 127.0.0.1:5557 >/dev/null 2>&1
     phone adb-relay-test shell 'echo ok \$(dumpsys deviceidle get deep) \$(dumpsys power | grep -o \"mWakefulness=[A-Za-z]*\") \$(ip route get $COMPUTER_HOST | grep -o \"dev [a-z0-9]*\")'
   " 2>&1 | tr '\n' ' ')
@@ -20,4 +21,4 @@ while [ "$(date +%s)" -lt "$end" ]; do
   sleep "$INTERVAL"
 done
 echo "# end $(date '+%F %T')" >> "$LOG"
-podman logs --since 4h30m adb-relay-socat 2>&1 | grep -E 'session ended|accepting' >> "$LOG"
+"$CT" logs --since 4h30m adb-relay-socat 2>&1 | grep -E 'session ended|accepting' >> "$LOG"

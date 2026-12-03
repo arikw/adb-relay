@@ -1,9 +1,9 @@
 #!/bin/sh
 # phone <project> <adb args...>
 # Runs adb against the owner's phone (through the relay, 127.0.0.1:5557) and tells the phone's adb-relay app
-# which project asked, so its "פקודות" tab shows it. Examples:
-#   podman exec adb-relay-adb phone my-project shell getprop ro.build.version.release
-#   podman exec adb-relay-adb phone my-project install -r /tmp/app.apk
+# which project asked, so its "Commands" tab shows it. Examples:
+#   docker exec adb-relay-adb phone my-project shell getprop ro.build.version.release
+#   docker exec adb-relay-adb phone my-project install -r /tmp/app.apk
 # Before the real command it runs a no-op ": adb-relay project=<name> b64=<command>" on the phone; the
 # command text is base64 so nothing in it can run as part of that no-op.
 set -eu

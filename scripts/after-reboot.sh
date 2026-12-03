@@ -3,59 +3,72 @@
 # can join it to the computer. adb doesn't come up on 5555 by itself at boot, on purpose.
 # Needs: the phone on home Wi-Fi with wireless debugging on, and the adb-relay-adb container running
 # with a key that is paired with the phone (pair: wireless debugging -> "Pair device with pairing code",
-# then `podman exec adb-relay-adb adb pair <phone LAN IP>:<pairing port> <code>`).
-# The first time (or after the app was reinstalled) it also copies the app's TLS certificate from the phone to
-# relay/tls/phone.crt, the one phone the relay lets in, and restarts the relay.
+# then `docker exec adb-relay-adb adb pair <phone LAN IP>:<pairing port> <code>`).
+# The first time (or after the app was reinstalled) it also approves the app's adb key, and copies the app's
+# TLS certificate to relay/tls/phone.crt (the one phone the relay lets in) and restarts the relay.
+# Uses podman if it is installed, docker otherwise.
 # Usage: scripts/after-reboot.sh <wireless-debugging port>
 set -eu
 PORT=${1:?usage: after-reboot.sh <wireless-debugging port>}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 . "$ROOT/local.env"          # PHONE_LAN_IP (not in git; see local.env.example)
 W=$PHONE_LAN_IP:$PORT
-adb() { podman exec adb-relay-adb adb "$@"; }
+CT=$(command -v podman >/dev/null 2>&1 && echo podman || echo docker)
+adb() { "$CT" exec adb-relay-adb adb "$@"; }
+PKG=net.wzmn.adbrelay
 
 echo "1. connecting over wireless debugging ($W)"
 adb connect "$W"
 sleep 2
-UID_APP=$(adb -s "$W" shell pm list packages -U net.wzmn.adbrelay | sed -n 's/.*uid:\([0-9]*\).*/\1/p')
+UID_APP=$(adb -s "$W" shell pm list packages -U $PKG | sed -n 's/.*uid:\([0-9]*\).*/\1/p')
 [ -n "$UID_APP" ] || { echo "the adb-relay app isn't installed" >&2; exit 1; }
 
-# The app prints its certificate (public) when asked through dumpsys (its service has to be running).
-CRT=$ROOT/relay/tls/phone.crt
-NEW=$(adb -s "$W" shell dumpsys activity service net.wzmn.adbrelay/.RelayService | tr -d '\r' | awk '
+# The app prints its adb key and its TLS certificate (both public) through dumpsys; its service has to run.
+DUMP=$(adb -s "$W" shell dumpsys activity service $PKG/.RelayService | tr -d '\r')
+KEY=$(printf '%s\n' "$DUMP" | sed -n 's/^ *adb key: \([A-Za-z0-9+/=]*\) .*/\1/p' | tail -1)
+CERT=$(printf '%s\n' "$DUMP" | awk '
   /BEGIN CERTIFICATE/ { on = 1; b = "" }
   on { sub(/^ +/, ""); b = b $0 "\n" }
   /END CERTIFICATE/ { on = 0; last = b }
   END { printf "%s", last }')
-if [ -z "$NEW" ]; then
-  [ -f "$CRT" ] || { echo "couldn't read the app's certificate: open the app and turn it on, then run this again" >&2; exit 1; }
-  echo "   (couldn't read the app's certificate; keeping relay/tls/phone.crt)"
-elif [ "$NEW" != "$(cat "$CRT" 2>/dev/null)" ]; then
+[ -n "$KEY" ] && [ -n "$CERT" ] || {
+  echo "couldn't read the app's key and certificate: open the app (it must be on), then run this again" >&2; exit 1; }
+
+echo "2. the app: its adb key approved, and allowed to switch adb on and off"
+adb -s "$W" shell "su 0 sh -c 'F=/data/misc/adb/adb_keys; grep -qF $KEY \$F && echo \"   already approved\" \
+  || { echo \"$KEY adb-relay-app@phone\" >> \$F && echo \"   approved its key\"; }'"
+adb -s "$W" shell pm grant $PKG android.permission.WRITE_SECURE_SETTINGS
+
+echo "3. the relay: lets in only this app's certificate"
+CRT=$ROOT/relay/tls/phone.crt
+if [ "$CERT" = "$(cat "$CRT" 2>/dev/null)" ]; then
+  echo "   already has it"
+else
   [ -d "$ROOT/relay/tls" ] || { echo "no relay/tls: make the relay's key first (README, Setup)" >&2; exit 1; }
   [ -f "$CRT" ] && mv "$CRT" "$CRT.old"
-  printf '%s\n' "$NEW" > "$CRT"
-  echo "   the app's certificate is now relay/tls/phone.crt: restarting the relay"
-  podman stop adb-relay-socat >/dev/null && podman start adb-relay-socat >/dev/null
+  printf '%s\n' "$CERT" > "$CRT"
+  echo "   saved relay/tls/phone.crt; restarting the relay"
+  "$CT" stop adb-relay-socat >/dev/null && "$CT" start adb-relay-socat >/dev/null
 fi
 
-echo "2. guarding port 5555 before opening it: outside -> dropped; inside the phone -> only the app (uid $UID_APP)"
+echo "4. guarding port 5555 before opening it: outside -> dropped; inside the phone -> only the app (uid $UID_APP)"
 adb -s "$W" shell "su 0 sh -c '
   for T in iptables ip6tables; do
     \$T -w -C INPUT -p tcp --dport 5555 ! -i lo -j DROP 2>/dev/null || \$T -w -I INPUT -p tcp --dport 5555 ! -i lo -j DROP
     \$T -w -C OUTPUT -o lo -p tcp --dport 5555 -m owner ! --uid-owner $UID_APP -j REJECT --reject-with tcp-reset 2>/dev/null \
       || \$T -w -I OUTPUT -o lo -p tcp --dport 5555 -m owner ! --uid-owner $UID_APP -j REJECT --reject-with tcp-reset
-  done; echo rules-ok'"
+  done; echo \"   rules on\"'"
 
-echo "3. opening adb on port 5555 and restarting adbd (the wireless connection drops here; that's expected)"
+echo "5. opening adb on port 5555 and restarting adbd (the wireless connection drops here; that's expected)"
 adb -s "$W" shell 'su 0 setprop service.adb.listen_addrs tcp:5555; su 0 setprop ctl.restart adbd' || true
 adb disconnect "$W" >/dev/null 2>&1 || true
 
-echo "4. waiting for the app to call in"
+echo "6. waiting for the app to call in"
 for i in $(seq 1 12); do
   sleep 5
   adb connect 127.0.0.1:5557 >/dev/null 2>&1 || true
-  if [ "$(adb -s 127.0.0.1:5557 shell echo relay-ok 2>/dev/null)" = relay-ok ]; then
-    echo "OK: the phone answers through the relay (127.0.0.1:5557). Wireless debugging can be turned off."
+  if [ "$("$CT" exec adb-relay-adb phone adb-relay shell echo relay-ok 2>/dev/null)" = relay-ok ]; then
+    echo "OK: the phone answers through the relay. Wireless debugging can be turned off."
     exit 0
   fi
 done

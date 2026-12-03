@@ -7,6 +7,7 @@
 # GitHub then rebuilds the APK from the tag without the key, checks it equals the release apart from the
 # signature, and attests it (.github/workflows/verify-release.yml).
 set -eu
+CT=$(command -v podman >/dev/null 2>&1 && echo podman || echo docker)   # podman if installed, else docker
 V=${1:?usage: scripts/release.sh <version, e.g. 1.0.0>}
 cd "$(dirname "$0")/.."
 [ -z "$(git status --porcelain)" ] || { echo "commit your changes first" >&2; exit 1; }
@@ -20,9 +21,9 @@ K=app/.signing-release
 mkdir -p dist
 APK=dist/adb-relay-$V.apk
 
-nice -n 19 ionice -c3 podman run --rm -v "$PWD:/p:Z" -w /p/app -e NO_DEV_SIGN=1 \
+nice -n 19 ionice -c3 "$CT" run --rm -v "$PWD:/p:Z" -w /p/app -e NO_DEV_SIGN=1 \
   -e VERSION_NAME="$V" -e VERSION_CODE="$CODE" localhost/adb-relay-builder sh build.sh
-podman run --rm -v "$PWD:/p:Z" -w /p localhost/adb-relay-builder sh -c "
+"$CT" run --rm -v "$PWD:/p:Z" -w /p localhost/adb-relay-builder sh -c "
   BT=/opt/android-sdk/build-tools/35.0.0
   \$BT/apksigner sign --alignment-preserved --v4-signing-enabled false \
     --ks $K/release.keystore --ks-key-alias release --ks-pass file:$K/password \

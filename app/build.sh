@@ -5,7 +5,7 @@
 #
 # From the project root:
 #   build-env/make-image.sh            # once (makes localhost/adb-relay-builder)
-#   nice -n 19 ionice -c3 podman run --rm -v "$PWD:/p:Z" -w /p/app localhost/adb-relay-builder sh build.sh
+#   docker run --rm -v "$PWD:/p:Z" -w /p/app localhost/adb-relay-builder sh build.sh    # or podman run
 #
 # Output: out/adb-relay-unsigned.apk, and out/adb-relay.apk signed with a local development key
 # (.signing/, made on first use, not in git). Releases are signed separately: scripts/release.sh.

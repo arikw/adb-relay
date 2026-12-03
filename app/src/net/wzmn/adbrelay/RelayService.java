@@ -87,6 +87,7 @@ public class RelayService extends Service {
     static volatile long lastUseAt = System.currentTimeMillis();
     /** Last seen: adbd listens on 127.0.0.1:5555 (for the setup screen). */
     static volatile boolean adbUp;
+    private long lastApprovalLook;
     /** The computer opened a stream through the line (a command ran) since the app started. */
     static volatile boolean computerUsed;
     static final String PREF_EVER_CONNECTED = "ever_connected", PREF_COMPUTER_USED = "computer_used";
@@ -212,13 +213,19 @@ public class RelayService extends Service {
     public IBinder onBind(Intent intent) { return null; }
 
     /**
-     * `adb shell dumpsys activity service net.wzmn.adbrelay/.RelayService`: the state, and this app's TLS
-     * certificate (public), which scripts/after-reboot.sh gives the relay. Only callers allowed to dump
+     * `adb shell dumpsys activity service net.wzmn.adbrelay/.RelayService`: the state, this app's adb key and
+     * its TLS certificate (both public). scripts/after-reboot.sh approves the key and gives the relay the certificate. Only callers allowed to dump
      * (adb's shell, the system) get here.
      */
     @Override
     protected void dump(java.io.FileDescriptor fd, java.io.PrintWriter pw, String[] args) {
         pw.println("state: " + shownState());
+        try {
+            pw.println("adb key: " + android.util.Base64.encodeToString(AdbClient.publicKeyBlob(),
+                    android.util.Base64.NO_WRAP) + " " + Approver.APP_KEY_NAME);
+        } catch (Exception e) {
+            pw.println("no adb key: " + e);
+        }
         try {
             pw.print(Tls.certPem());
         } catch (Exception e) {
@@ -246,6 +253,12 @@ public class RelayService extends Service {
             // After a boot, put the firewall rules back first, before anything else (needs our approved adb key).
             if (Guard.isApproved(this) && (!Guard.doneThisBoot(this) || !AdbSwitch.canControl(this))
                     && adbListening()) Guard.apply(this, false);
+            // Not approved yet: the computer may have approved our key (after-reboot.sh). Look now and then,
+            // without asking (no dialog); success marks the app approved.
+            if (!Guard.isApproved(this) && System.currentTimeMillis() - lastApprovalLook > 30_000 && adbListening()) {
+                lastApprovalLook = System.currentTimeMillis();
+                Guard.apply(this, false);
+            }
             if (!hasNetwork()) {
                 state = State.NO_NETWORK;
                 waitFor(RETRY_MAX_MS);          // a network coming back pokes us

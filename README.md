@@ -85,7 +85,8 @@ Every check is public in the repository's Actions tab (workflow "Verify release"
 - A phone where an adb shell can run `su` (for example a userdebug build): the firewall rules and opening adb on
   TCP need root once per boot. The app never runs as root itself; it asks adbd.
 - A VPN that lets the phone reach the computer (the phone only ever makes outbound connections).
-- On the computer: podman.
+- On the computer: Docker, or Podman: the commands below are written for Docker, and work the same with
+  `podman` in place of `docker`. The scripts use Podman when it is installed, Docker otherwise.
 
 ## Setup
 
@@ -101,7 +102,7 @@ On the computer first, then the app walks you through the phone's side.
 
 2. **Start the relay** (from the project root):
 
-       podman run -d --name adb-relay-socat --restart=unless-stopped \
+       docker run -d --name adb-relay-socat --restart=unless-stopped \
          -p 7000:7000 -p 127.0.0.1:5557:5557 \
          -v "$PWD/relay:/relay:ro,Z" --entrypoint socat docker.io/alpine/socat:latest \
          -d -d -lh OPENSSL-LISTEN:7000,reuseaddr,fork,cert=/relay/tls/relay.pem,cafile=/relay/tls/phone.crt,verify=1,min-version=TLS1.3 \
@@ -109,10 +110,10 @@ On the computer first, then the app walks you through the phone's side.
 
    It lets in only the phone whose certificate is in `relay/tls/phone.crt`. `scripts/after-reboot.sh` puts it
    there the first time it runs (step 5).
-3. **Start the adb server** (`adb/build.sh` makes the image with `podman run` + `commit`):
+3. **Start the adb server** (`adb/build.sh` makes the image with `run` + `commit`):
 
        adb/build.sh
-       podman run -d --name adb-relay-adb --network host --restart=unless-stopped \
+       docker run -d --name adb-relay-adb --network host --restart=unless-stopped \
          --tmpfs /root/.android:rw,size=1m,mode=0700 localhost/adb-relay-adb
 
 4. **Your addresses** for the scripts: `cp local.env.example local.env` and fill it in.
@@ -120,34 +121,34 @@ On the computer first, then the app walks you through the phone's side.
    - allow notifications and background use, and enter the computer's address (as the phone reaches it over
      the VPN) and port 7000;
    - at home, turn on Wireless debugging; the first time pair the adb server with it
-     (`podman exec adb-relay-adb adb pair <address>:<pairing port> <code>`), then run
-     `scripts/after-reboot.sh <wireless-debugging port>`. The first time, it also copies the app's certificate
-     to `relay/tls/phone.crt` and restarts the relay;
+     (`docker exec adb-relay-adb adb pair <address>:<pairing port> <code>`), then run
+     `scripts/after-reboot.sh <wireless-debugging port>`. The first time, it also approves the app's adb key,
+     copies the app's certificate to `relay/tls/phone.crt` and restarts the relay;
    - trust the computer: compare the fingerprint the app shows with the one from step 1;
-   - approve the app in adb: with a USB cable plugged in (the phone closes its "Allow debugging?" question at
-     once without one), compare the fingerprint the app shows. From then on the app puts the firewall rules
-     back by itself after a restart and grants itself the permission to switch adb on and off.
+   - the app then sees it is approved in adb (from then on it puts the firewall rules back by itself after a
+     restart). If not, it can ask instead: with a USB cable plugged in (the phone closes its "Allow debugging?"
+     question at once without one), compare the fingerprint the app shows.
 
 ## Building the app yourself
 
     build-env/make-image.sh       # the pinned build environment, as localhost/adb-relay-builder
-    podman run --rm -v "$PWD:/p:Z" -w /p/app localhost/adb-relay-builder sh build.sh
+    docker run --rm -v "$PWD:/p:Z" -w /p/app localhost/adb-relay-builder sh build.sh
 
 `app/out/adb-relay-unsigned.apk` is reproducible (same commit, same bytes); `app/out/adb-relay.apk` is the same
 signed with a local development key. Releases: `scripts/release.sh <version>`.
 
 ## Daily use
 
-    podman exec adb-relay-adb phone my-project shell getprop ro.build.version.release
-    podman cp app.apk adb-relay-adb:/tmp/ && podman exec adb-relay-adb phone my-project install -r /tmp/app.apk
+    docker exec adb-relay-adb phone my-project shell getprop ro.build.version.release
+    docker cp app.apk adb-relay-adb:/tmp/ && docker exec adb-relay-adb phone my-project install -r /tmp/app.apk
 
 - **A new computer key** (after the adb container or the computer restarts): the app pops up
   "A new computer asks for adb access". Compare its fingerprint with
-  `podman logs adb-relay-adb | grep fingerprint` and tap "Approve this computer". Works from anywhere.
+  `docker logs adb-relay-adb | grep fingerprint` and tap "Approve this computer". Works from anywhere.
 - **After a phone reboot**, adb stays closed on purpose. At home, turn on Wireless debugging and run
   `scripts/after-reboot.sh <wireless-debugging port>`: it puts the firewall rules back, opens adb on 5555, and
   waits for the app to call in.
-- **Logs:** `podman logs -f adb-relay-socat` (one line per phone call); the app's "Commands" tab filters by
+- **Logs:** `docker logs -f adb-relay-socat` (one line per phone call); the app's "Commands" tab filters by
   project and by commands that ran as root.
 
 ## Notes

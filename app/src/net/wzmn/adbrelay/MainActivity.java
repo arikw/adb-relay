@@ -37,6 +37,7 @@ import java.util.Locale;
  * Built in code, no layout files; colours come from the system's palette (Material You), light or dark.
  */
 public class MainActivity extends Activity {
+    private static final int CMD_LINES = 8, CMD_CHARS = 240, DET_LINES = 12;
     private static final int[] IDLE_CHOICES = {15, 30, 60, 120, 240, 0};
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -508,10 +509,11 @@ public class MainActivity extends Activity {
         wifiStepState = s.say("");
         s.say("Only the first time: tap \"Pair device with pairing code\" and run, with the address, port and code "
                 + "it shows:");
-        s.code("podman exec adb-relay-adb adb pair <address>:<port> <code>");
+        s.code("docker exec adb-relay-adb adb pair <address>:<port> <code>");
         s.say("Then, with the port shown on the Wireless debugging screen itself (not the pairing port):");
         s.code("scripts/after-reboot.sh <port>");
-        s.say("The first time, it also gives the relay this app's certificate, so the relay lets this phone in.");
+        s.say("The first time, it also approves this app in adb and gives the relay this app's certificate, so the "
+                + "relay lets this phone in.");
 
         s = steps[4] = new Step(c, 5, "Trust the computer");
         trustStepDetail = s.say("");
@@ -600,10 +602,10 @@ public class MainActivity extends Activity {
         }
         trustStepButton.setVisibility(pfp != null ? View.VISIBLE : View.GONE);
 
-        String a = "So the app can guard adb and open and close it by itself. Plug the phone into a USB cable first: "
-                + "without one, the phone closes its \"Allow debugging?\" question at once. Then tap the button, check "
-                + "that the fingerprint in the question matches this one, tick \"Always allow\", and allow:\n"
-                + AdbClient.fingerprint();
+        String a = "So the app can guard adb after a restart. after-reboot.sh approves it (step 4), and this step "
+                + "ticks itself within half a minute.\nOnly if it doesn't: plug the phone into a USB cable (without one "
+                + "the phone closes its \"Allow debugging?\" question at once), tap the button, check that the fingerprint "
+                + "in the question matches this one, tick \"Always allow\", and allow:\n" + AdbClient.fingerprint();
         if (guardBusy) a += "\n\nWaiting for your answer on the phone…";
         else if (!Guard.status.isEmpty()) a += "\n\n" + Guard.status;
         appStepDetail.setText(a);
@@ -613,11 +615,11 @@ public class MainActivity extends Activity {
         String d;
         if (fp != null) {
             d = "A computer asks for adb access. Approve it only if this fingerprint matches the one in "
-                    + "podman logs adb-relay-adb | grep fingerprint\n" + fp;
+                    + "docker logs adb-relay-adb | grep fingerprint\n" + fp;
             if (askBusy) d += "\n\nApproving…";
         } else {
             d = "This ticks itself when a command from the computer goes through, for example the check at the end of "
-                    + "after-reboot.sh, or:\n podman exec adb-relay-adb phone test shell echo ok\nIf the computer's adb "
+                    + "after-reboot.sh, or:\n docker exec adb-relay-adb phone test shell echo ok\nIf the computer's adb "
                     + "key isn't trusted yet (it was paired in step 4, so usually it is), it shows up here to approve.";
             if (askBusy) d += "\n\nChecking…";
             else if (!Approver.status.isEmpty()) d += "\n\n" + Approver.status;
@@ -674,7 +676,9 @@ public class MainActivity extends Activity {
         @Override public Object getItem(int i) { return items.get(i); }
         @Override public long getItemId(int i) { return i; }
 
-        final class Holder { TextView chip, root, when, cmd, det; }
+        final class Holder { TextView chip, root, when, cmd, det, more; }
+        /** Entries opened in full (by a tap), keyed by time and text. */
+        final java.util.Set<String> expanded = new java.util.HashSet<>();
 
         @Override public View getView(int i, View v, android.view.ViewGroup parent) {
             Holder h;
@@ -713,6 +717,9 @@ public class MainActivity extends Activity {
                 h.det.setMaxLines(12);
                 h.det.setEllipsize(android.text.TextUtils.TruncateAt.END);
                 c.addView(h.det);
+                h.more = text("", 13, cAccent, true);
+                h.more.setPadding(0, 6 * dp, 0, 0);
+                c.addView(h.more);
                 c.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
                 wrap.addView(c);
                 wrap.setTag(h);
@@ -728,7 +735,31 @@ public class MainActivity extends Activity {
             h.chip.setBackground(rounded(unknown ? cIdle : app ? cAccent : projectColor(e.project), 0));
             h.root.setVisibility(e.isRoot() ? View.VISIBLE : View.GONE);
             h.when.setText((DateUtils.isToday(e.time) ? time : date).format(new Date(e.time)));
-            h.cmd.setText(e.text);
+            String key = e.time + "|" + e.text;
+            boolean full = expanded.contains(key);
+            // Cut long commands short, and say so: the end of a command (a reboot, say) must not hide unseen.
+            String shown = e.text.replaceAll("\\s+$", "");   // commands come with a newline at the end
+            int lines = shown.split("\n", -1).length, chars = shown.length();
+            int detLines = 0;
+            for (String d : e.details) detLines += d.split("\n", -1).length;
+            boolean longOne = lines > CMD_LINES || chars > CMD_CHARS || detLines > DET_LINES;
+            h.cmd.setText(shown);
+            h.cmd.setMaxLines(full ? Integer.MAX_VALUE : CMD_LINES);
+            h.det.setMaxLines(full ? Integer.MAX_VALUE : DET_LINES);
+            if (longOne) {
+                h.more.setText(full ? "Show less" : lines > CMD_LINES
+                        ? "… " + (lines - CMD_LINES) + " more lines. Tap to show all"
+                        : "… Tap to show all");
+                h.more.setVisibility(View.VISIBLE);
+                v.setOnClickListener(x -> {
+                    if (!expanded.remove(key)) expanded.add(key);
+                    notifyDataSetChanged();
+                });
+            } else {
+                h.more.setVisibility(View.GONE);
+                v.setOnClickListener(null);
+                v.setClickable(false);
+            }
             h.cmd.setTypeface(app ? Typeface.DEFAULT : Typeface.MONOSPACE);
             h.cmd.setTextDirection(app ? View.TEXT_DIRECTION_FIRST_STRONG : View.TEXT_DIRECTION_LTR);
             if (e.details.isEmpty()) {
