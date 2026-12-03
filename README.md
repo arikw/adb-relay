@@ -89,6 +89,8 @@ Every check is public in the repository's Actions tab (workflow "Verify release"
 
 ## Setup
 
+On the computer first, then the app walks you through the phone's side.
+
 1. **The relay's TLS key** (the computer's identity; its certificate is public, the key stays here):
 
        mkdir -p relay/tls && cd relay/tls
@@ -97,17 +99,7 @@ Every check is public in the repository's Actions tab (workflow "Verify release"
        cat relay.crt relay.key > relay.pem && chmod 600 relay.key relay.pem
        openssl x509 -in relay.crt -noout -fingerprint -sha256     # you'll compare this on the phone
 
-2. **Install the app** (above). Open it, allow notifications, lift its battery restriction, and enter the
-   computer's address (as the phone reaches it over the VPN) and port 7000.
-3. **Approve the app in adb** (once): in the app, "Approve this app in adb". It connects to adbd as a client;
-   approve its key on the phone (the system dialog needs a USB cable plugged in), comparing the fingerprint the
-   app shows. From then on the app puts the firewall rules back by itself and grants itself the permission to
-   switch adb on and off.
-4. **Export the app's TLS certificate** to the computer:
-
-       adb logcat -d -s AdbRelayCert -v raw | sed -n '/BEGIN CERT/,/END CERT/p' > relay/tls/phone.crt
-
-5. **Start the relay** (from the project root):
+2. **Start the relay** (from the project root):
 
        podman run -d --name adb-relay-socat --restart=unless-stopped \
          -p 7000:7000 -p 127.0.0.1:5557:5557 \
@@ -115,16 +107,26 @@ Every check is public in the repository's Actions tab (workflow "Verify release"
          -d -d -lh OPENSSL-LISTEN:7000,reuseaddr,fork,cert=/relay/tls/relay.pem,cafile=/relay/tls/phone.crt,verify=1,min-version=TLS1.3 \
          EXEC:/relay/call.sh
 
-   On its first call the app asks you to trust the computer's certificate: compare the SHA-256 fingerprint it
-   shows with the one from step 1.
-6. **Start the adb server** (`adb/build.sh` makes the image with `podman run` + `commit`):
+   It lets in only the phone whose certificate is in `relay/tls/phone.crt`. `scripts/after-reboot.sh` puts it
+   there the first time it runs (step 5).
+3. **Start the adb server** (`adb/build.sh` makes the image with `podman run` + `commit`):
 
        adb/build.sh
        podman run -d --name adb-relay-adb --network host --restart=unless-stopped \
          --tmpfs /root/.android:rw,size=1m,mode=0700 localhost/adb-relay-adb
 
-   Approve its key in the app (next section).
-7. **Scripts** read your addresses from `local.env`: `cp local.env.example local.env` and fill it in.
+4. **Your addresses** for the scripts: `cp local.env.example local.env` and fill it in.
+5. **Install the app** (above) and follow its setup steps. In short:
+   - allow notifications and background use, and enter the computer's address (as the phone reaches it over
+     the VPN) and port 7000;
+   - at home, turn on Wireless debugging; the first time pair the adb server with it
+     (`podman exec adb-relay-adb adb pair <address>:<pairing port> <code>`), then run
+     `scripts/after-reboot.sh <wireless-debugging port>`. The first time, it also copies the app's certificate
+     to `relay/tls/phone.crt` and restarts the relay;
+   - trust the computer: compare the fingerprint the app shows with the one from step 1;
+   - approve the app in adb: with a USB cable plugged in (the phone closes its "Allow debugging?" question at
+     once without one), compare the fingerprint the app shows. From then on the app puts the firewall rules
+     back by itself after a restart and grants itself the permission to switch adb on and off.
 
 ## Building the app yourself
 

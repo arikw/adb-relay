@@ -72,6 +72,7 @@ final class AdbSniffer {
     private void message() {
         if (cmd == A_OPEN || cmd == A_WRTE) RelayService.lastUseAt = System.currentTimeMillis();
         if (!fromComputer) return;
+        if (cmd == A_OPEN) RelayService.computerUsed = true;
         byte[] p = payload.toByteArray();
         if (cmd == A_OPEN) {
             String service = new String(p, StandardCharsets.UTF_8).replace("\0", " ").trim();

@@ -85,6 +85,11 @@ public class RelayService extends Service {
      * dropped line that comes back doesn't restart the timer.
      */
     static volatile long lastUseAt = System.currentTimeMillis();
+    /** Last seen: adbd listens on 127.0.0.1:5555 (for the setup screen). */
+    static volatile boolean adbUp;
+    /** The computer opened a stream through the line (a command ran) since the app started. */
+    static volatile boolean computerUsed;
+    static final String PREF_EVER_CONNECTED = "ever_connected", PREF_COMPUTER_USED = "computer_used";
 
     private volatile boolean running;
     private volatile Socket pcSocket, adbSocket;
@@ -206,6 +211,21 @@ public class RelayService extends Service {
     @Override
     public IBinder onBind(Intent intent) { return null; }
 
+    /**
+     * `adb shell dumpsys activity service net.wzmn.adbrelay/.RelayService`: the state, and this app's TLS
+     * certificate (public), which scripts/after-reboot.sh gives the relay. Only callers allowed to dump
+     * (adb's shell, the system) get here.
+     */
+    @Override
+    protected void dump(java.io.FileDescriptor fd, java.io.PrintWriter pw, String[] args) {
+        pw.println("state: " + shownState());
+        try {
+            pw.print(Tls.certPem());
+        } catch (Exception e) {
+            pw.println("no certificate: " + e);
+        }
+    }
+
     private void shutdown() {
         running = false;
         if (netCallback != null) {
@@ -267,6 +287,8 @@ public class RelayService extends Service {
                 adb.connect(new InetSocketAddress("127.0.0.1", ADB_PORT), 5_000);
 
                 state = State.OPEN;
+                if (!prefs(this).getBoolean(PREF_EVER_CONNECTED, false))
+                    prefs(this).edit().putBoolean(PREF_EVER_CONNECTED, true).apply();
                 long openedAt = System.currentTimeMillis();
                 long bytesBefore = lastBytesAt;
                 Log.i(TAG, "line open");
@@ -275,6 +297,8 @@ public class RelayService extends Service {
                 Thread down = pump(pc.getInputStream(), adb.getOutputStream(), pc, adb, new AdbSniffer(true));
                 up.join();
                 down.join();
+                if (computerUsed && !prefs(this).getBoolean(PREF_COMPUTER_USED, false))
+                    prefs(this).edit().putBoolean(PREF_COMPUTER_USED, true).apply();
                 good = System.currentTimeMillis() - openedAt >= GOOD_CALL_MS || lastBytesAt != bytesBefore;
                 lastError = good ? "" : "The computer hung up at once (probably not waiting for the phone)";
                 Log.i(TAG, "line closed, good=" + good);
@@ -447,9 +471,9 @@ public class RelayService extends Service {
     private static boolean adbListening() {
         try (Socket s = new Socket()) {
             s.connect(new InetSocketAddress("127.0.0.1", ADB_PORT), 2_000);
-            return true;
+            return adbUp = true;
         } catch (IOException e) {
-            return false;
+            return adbUp = false;
         }
     }
 

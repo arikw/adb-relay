@@ -47,9 +47,12 @@ public class MainActivity extends Activity {
     private int cBg, cCard, cText, cText2, cAccent, cOnAccent, cAccentSoft, cOk, cWarn, cBad, cIdle;
     private int dp;
 
-    private Button tabStatus, tabLog;
-    private View statusPage, logPage;
+    private Button tabStatus, tabLog, tabSettings;
+    private View statusPage, logPage, settingsPage;
+    /** Settings: what is set once (auto-close, the computer, protection, the setup steps). */
+    private LinearLayout settingsCol;
     private boolean showingLog;
+    private View protOffCard;
 
     private View dot;
     private TextView lineTitle, lineDetail;
@@ -64,6 +67,16 @@ public class MainActivity extends Activity {
     private TextView guardTitle, guardDetail;
     private Button guardButton, askCheck;
     private View batteryCard;
+    /** Cards for daily use, hidden until the setup is finished. */
+    private final List<View> dailyCards = new java.util.ArrayList<>();
+    private View setupCard;
+    private Step[] steps;
+    /** The owner opened the setup steps from the main screen. */
+    private boolean setupShown;
+    private Button setupClose;
+    private TextView setupHostHint, wifiStepState, trustStepDetail, appStepDetail, pcStepDetail;
+    private Button trustStepButton, appStepButton, pcStepApprove, pcStepCheck;
+    static final String PREF_SETUP_DONE = "setup_done";
     private volatile boolean guardBusy, askBusy;
 
     private android.widget.ListView logListView;
@@ -97,33 +110,36 @@ public class MainActivity extends Activity {
         tabs.addView(tabStatus, new LinearLayout.LayoutParams(0, 44 * dp, 1));
         tabs.addView(new View(this), new LinearLayout.LayoutParams(8 * dp, 1));
         tabs.addView(tabLog, new LinearLayout.LayoutParams(0, 44 * dp, 1));
+        tabSettings = baseButton("Settings");
+        tabs.addView(new View(this), new LinearLayout.LayoutParams(8 * dp, 1));
+        tabs.addView(tabSettings, new LinearLayout.LayoutParams(0, 44 * dp, 1));
         header.addView(tabs);
         root.addView(header);
-        tabStatus.setOnClickListener(v -> showTab(false));
-        tabLog.setOnClickListener(v -> showTab(true));
+        tabStatus.setOnClickListener(v -> showTab(0));
+        tabLog.setOnClickListener(v -> showTab(1));
+        tabSettings.setOnClickListener(v -> showTab(2));
 
         statusPage = buildStatusPage();
         logPage = buildLogPage();
         root.addView(statusPage, new LinearLayout.LayoutParams(-1, 0, 1));
         root.addView(logPage, new LinearLayout.LayoutParams(-1, 0, 1));
+        root.addView(settingsPage, new LinearLayout.LayoutParams(-1, 0, 1));
 
         // Android 15 draws edge to edge: keep clear of the status and navigation bars.
         root.setOnApplyWindowInsetsListener((v, insets) -> {
             android.graphics.Insets bars = insets.getInsets(android.view.WindowInsets.Type.systemBars());
-            v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            // The keyboard too: the page then shrinks above it, and the scroll keeps the field being typed in visible.
+            android.graphics.Insets ime = insets.getInsets(android.view.WindowInsets.Type.ime());
+            v.setPadding(bars.left, bars.top, bars.right, Math.max(bars.bottom, ime.bottom));
             return insets;
         });
         setContentView(root);
-        showTab("log".equals(getIntent().getStringExtra("tab")));
-
-        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
-        }
+        showTab("log".equals(getIntent().getStringExtra("tab")) ? 1 : 0);
     }
 
     @Override protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
-        if ("log".equals(i.getStringExtra("tab"))) showTab(true);
+        if ("log".equals(i.getStringExtra("tab"))) showTab(1);
     }
 
     @Override protected void onResume() { super.onResume(); shownLogVersion = -1; handler.post(tick); }
@@ -133,6 +149,10 @@ public class MainActivity extends Activity {
 
     private View buildStatusPage() {
         LinearLayout page = column(16, 8, 16, 24);
+        settingsCol = column(16, 8, 16, 24);
+
+        setupCard = buildSetup();
+        page.addView(setupCard);
 
         LinearLayout line = card();
         LinearLayout row = new LinearLayout(this);
@@ -158,6 +178,7 @@ public class MainActivity extends Activity {
             refresh();
         });
         page.addView(line);
+        dailyCards.add(line);
 
         LinearLayout ask = card();
         ask.setBackground(rounded(cAccentSoft, 0));
@@ -171,6 +192,7 @@ public class MainActivity extends Activity {
         ask.addView(askApprove);
         askCard = ask;
         page.addView(ask);
+        dailyCards.add(ask);
 
         LinearLayout cert = card();
         cert.setBackground(rounded(cAccentSoft, 0));
@@ -186,6 +208,7 @@ public class MainActivity extends Activity {
         cert.addView(trust);
         certCard = cert;
         page.addView(cert);
+        dailyCards.add(cert);
 
         LinearLayout adb = card();
         adbTitle = text("", 18, cText, true);
@@ -193,7 +216,12 @@ public class MainActivity extends Activity {
         adbDetail = text("", 15, cText2, false);
         adbDetail.setPadding(0, 8 * dp, 0, 8 * dp);
         adb.addView(adbDetail);
-        adb.addView(text("Close automatically:", 15, cText, false));
+        LinearLayout idle = card();
+        idle.addView(text("Close adb automatically", 18, cText, true));
+        TextView idleHint = text("When nothing ran for this long, the app closes adb; it opens again from the main screen "
+                + "or its notification.", 14, cText2, false);
+        idleHint.setPadding(0, 8 * dp, 0, 0);
+        idle.addView(idleHint);
         idleSpinner = new Spinner(this);
         String[] labels = new String[IDLE_CHOICES.length];
         int sel = 0, current = RelayService.idleMinutes(this);
@@ -216,13 +244,15 @@ public class MainActivity extends Activity {
             }
             @Override public void onNothingSelected(AdapterView<?> p) { }
         });
-        adb.addView(idleSpinner);
+        idle.addView(idleSpinner);
+        settingsCol.addView(idle);
         adbButton = outlinedButton("");
         adbButton.setOnClickListener(v -> RelayService.adbSwitch(this, !AdbSwitch.isOn(this)));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.topMargin = 8 * dp;
         adb.addView(adbButton, lp);
         page.addView(adb);
+        dailyCards.add(adb);
 
         LinearLayout guard = card();
         guardTitle = text("", 18, cText, true);
@@ -242,44 +272,90 @@ public class MainActivity extends Activity {
         askCheck = textButton("Check for a new computer asking");
         askCheck.setOnClickListener(v -> runAsk(false));
         guard.addView(askCheck);
-        page.addView(guard);
+        settingsCol.addView(guard);
+
+        LinearLayout off = card();
+        off.addView(text("Protection is off", 18, cBad, true));
+        TextView offT = text("Other apps on the phone could reach adb while it's open. Settings has the details.",
+                15, cText2, false);
+        offT.setPadding(0, 8 * dp, 0, 12 * dp);
+        off.addView(offT);
+        Button toSettings = outlinedButton("Open settings");
+        toSettings.setOnClickListener(v -> showTab(2));
+        off.addView(toSettings);
+        protOffCard = off;
+        page.addView(off);
+        dailyCards.add(off);
 
         LinearLayout pc = card();
         pc.addView(text("Computer", 18, cText, true));
-        TextView pcHint = text("Where the app calls. It connects only to the computer holding the certificate built into the app, "
-                + "so a wrong address can't connect it to a stranger.", 14, cText2, false);
+        // Shown: the address in use, with a quiet "Change". Editing opens the fields with Save and Cancel.
+        TextView pcNow = text("", 16, cText, false);
+        pcNow.setTextDirection(View.TEXT_DIRECTION_LTR);
+        pcNow.setTextIsSelectable(true);
+        pcNow.setPadding(0, 8 * dp, 0, 0);
+        pc.addView(pcNow);
+        Button change = textButton("Change the address");
+        pc.addView(change);
+        LinearLayout edit = new LinearLayout(this);
+        edit.setOrientation(LinearLayout.VERTICAL);
+        edit.setVisibility(View.GONE);
+        TextView pcHint = text("The computer's address as the phone reaches it, and the relay's port. "
+                + "A wrong address can't connect the phone to a stranger: the app talks only to the computer whose "
+                + "certificate you trusted.", 14, cText2, false);
         pcHint.setPadding(0, 8 * dp, 0, 8 * dp);
-        pc.addView(pcHint);
+        edit.addView(pcHint);
         LinearLayout addr = new LinearLayout(this);
         addr.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         EditText host = new EditText(this);
         host.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        host.setText(RelayService.computerHost);
         host.setTextColor(cText);
         host.setTextDirection(View.TEXT_DIRECTION_LTR);
+        host.setImeHintLocales(new android.os.LocaleList(Locale.US));
         EditText port = new EditText(this);
         port.setInputType(InputType.TYPE_CLASS_NUMBER);
-        port.setText(String.valueOf(RelayService.computerPort));
         port.setTextColor(cText);
         addr.addView(host, new LinearLayout.LayoutParams(0, -2, 3));
         addr.addView(text(":", 18, cText2, false));
         addr.addView(port, new LinearLayout.LayoutParams(0, -2, 1));
-        pc.addView(addr);
-        Button save = outlinedButton("Save and connect");
+        edit.addView(addr);
+        LinearLayout eb = new LinearLayout(this);
+        Button save = filledButton("Save");
+        Button cancel = outlinedButton("Cancel");
+        eb.addView(save, new LinearLayout.LayoutParams(0, -2, 1));
+        eb.addView(new View(this), new LinearLayout.LayoutParams(8 * dp, 1));
+        eb.addView(cancel, new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, -2);
+        slp.topMargin = 8 * dp;
+        edit.addView(eb, slp);
+        pc.addView(edit);
+        Runnable showNow = () -> {
+            pcNow.setText(RelayService.computerHost + ":" + RelayService.computerPort);
+            edit.setVisibility(View.GONE);
+            pcNow.setVisibility(View.VISIBLE);
+            change.setVisibility(View.VISIBLE);
+        };
+        showNow.run();
+        change.setOnClickListener(v -> {
+            host.setText(RelayService.computerHost);
+            port.setText(String.valueOf(RelayService.computerPort));
+            pcNow.setVisibility(View.GONE);
+            change.setVisibility(View.GONE);
+            edit.setVisibility(View.VISIBLE);
+            host.requestFocus();
+        });
+        cancel.setOnClickListener(v -> showNow.run());
         save.setOnClickListener(v -> {
             String h = host.getText().toString().trim();
             int pt;
             try { pt = Integer.parseInt(port.getText().toString().trim()); } catch (NumberFormatException e) { pt = -1; }
             if (h.isEmpty() || !h.matches("[A-Za-z0-9.:\\-]+") || pt < 1 || pt > 65535) {
-                pcHint.setText("Invalid address or port.");
+                pcHint.setText("That address or port isn't valid.");
                 return;
             }
             RelayService.setComputer(this, h, pt);
-            pcHint.setText("Saved. Calling " + h + ":" + pt + ".");
+            showNow.run();
         });
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, -2);
-        slp.topMargin = 8 * dp;
-        pc.addView(save, slp);
         pcCert = text("", 13, cText2, false);
         pcCert.setTextIsSelectable(true);
         pcCert.setPadding(0, 12 * dp, 0, 0);
@@ -287,7 +363,7 @@ public class MainActivity extends Activity {
         Button forget = textButton("Forget the trusted certificate");
         forget.setOnClickListener(v -> { Tls.forget(getApplicationContext()); RelayService.connectNow(this); });
         pc.addView(forget);
-        page.addView(pc);
+        settingsCol.addView(pc);
 
         LinearLayout battery = card();
         battery.addView(text("Battery restricted", 18, cText, true));
@@ -300,8 +376,258 @@ public class MainActivity extends Activity {
         battery.addView(bb);
         batteryCard = battery;
         page.addView(battery);
+        dailyCards.add(battery);
 
+        Button again = textButton("Show the setup steps");
+        again.setOnClickListener(v -> { setupShown = true; showTab(0); });
+        settingsCol.addView(again);
+
+        settingsPage = scroll(settingsCol);
         return scroll(page);
+    }
+
+    // ---------------- setup ----------------
+
+    /** One step of the setup: a numbered row, and its instructions, open only while it's the step to do. */
+    private final class Step {
+        final TextView mark, title;
+        final LinearLayout body;
+        boolean done;
+
+        Step(LinearLayout parent, int n, String name) {
+            LinearLayout row = new LinearLayout(MainActivity.this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(0, 10 * dp, 0, 10 * dp);
+            mark = text(String.valueOf(n), 14, cText, true);
+            mark.setGravity(Gravity.CENTER);
+            row.addView(mark, new LinearLayout.LayoutParams(28 * dp, 28 * dp));
+            title = text(name, 16, cText, true);
+            title.setPaddingRelative(12 * dp, 0, 0, 0);
+            row.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+            parent.addView(row);
+            body = new LinearLayout(MainActivity.this);
+            body.setOrientation(LinearLayout.VERTICAL);
+            body.setPaddingRelative(40 * dp, 0, 0, 12 * dp);
+            parent.addView(body);
+        }
+
+        TextView say(String s) {
+            TextView t = text(s, 15, cText2, false);
+            t.setPadding(0, 0, 0, 8 * dp);
+            body.addView(t);
+            return t;
+        }
+
+        /** A command to type on the computer: monospace, selectable. */
+        void code(String s) {
+            TextView t = text(s, 13, cText, false);
+            t.setTypeface(Typeface.MONOSPACE);
+            t.setTextDirection(View.TEXT_DIRECTION_LTR);
+            t.setTextIsSelectable(true);
+            t.setPadding(12 * dp, 8 * dp, 12 * dp, 8 * dp);
+            t.setBackground(rounded(cBg, 0));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+            lp.bottomMargin = 8 * dp;
+            body.addView(t, lp);
+        }
+
+        Button button(Button b) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+            lp.bottomMargin = 8 * dp;
+            body.addView(b, lp);
+            return b;
+        }
+
+        /** state: 0 done, 1 the step to do now, 2 later. */
+        void show(int state) {
+            body.setVisibility(state == 1 ? View.VISIBLE : View.GONE);
+            mark.setText(state == 0 ? "✓" : (String) mark.getTag());
+            mark.setBackground(state == 0 ? circle(cOk) : state == 1 ? circle(cAccent) : rounded(0, cText2));
+            mark.setTextColor(state == 0 ? 0xFFFFFFFF : state == 1 ? cOnAccent : cText2);
+            title.setTextColor(state == 2 ? cText2 : cText);
+        }
+    }
+
+    private View buildSetup() {
+        LinearLayout c = card();
+        c.addView(text("Setup", 22, cText, true));
+        TextView intro = text("Do the steps in order: each one opens when the one before it is done. "
+                + "Set up the computer's side first (README, Setup); step 4 connects the two.", 14, cText2, false);
+        intro.setPadding(0, 6 * dp, 0, 8 * dp);
+        c.addView(intro);
+        steps = new Step[7];
+
+        Step s = steps[0] = new Step(c, 1, "Allow notifications");
+        s.say("The app shows its state in a notification, and uses one to tell you when a computer asks for access.");
+        s.button(filledButton("Allow notifications")).setOnClickListener(v ->
+                requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1));
+
+        s = steps[1] = new Step(c, 2, "Let it run in the background");
+        s.say("Otherwise Android may cut the connection while the phone sleeps.");
+        s.button(filledButton("Allow")).setOnClickListener(v -> startActivity(new Intent(
+                Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName()))));
+
+        s = steps[2] = new Step(c, 3, "Enter the computer's address");
+        setupHostHint = s.say("The computer's address as the phone reaches it (through your VPN when away from home), "
+                + "and the relay's port, normally 7000.");
+        LinearLayout addr = new LinearLayout(this);
+        addr.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        EditText host = new EditText(this);
+        host.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        host.setHint("address");
+        host.setText(RelayService.computerHost);
+        host.setTextColor(cText);
+        host.setTextDirection(View.TEXT_DIRECTION_LTR);
+        host.setImeHintLocales(new android.os.LocaleList(Locale.US));
+        EditText port = new EditText(this);
+        port.setInputType(InputType.TYPE_CLASS_NUMBER);
+        port.setText(String.valueOf(RelayService.computerPort));
+        port.setTextColor(cText);
+        addr.addView(host, new LinearLayout.LayoutParams(0, -2, 3));
+        addr.addView(text(":", 18, cText2, false));
+        addr.addView(port, new LinearLayout.LayoutParams(0, -2, 1));
+        s.body.addView(addr);
+        s.button(filledButton("Save")).setOnClickListener(v -> {
+            String h = host.getText().toString().trim();
+            int pt;
+            try { pt = Integer.parseInt(port.getText().toString().trim()); } catch (NumberFormatException e) { pt = -1; }
+            if (h.isEmpty() || !h.matches("[A-Za-z0-9.:\\-]+") || pt < 1 || pt > 65535) {
+                setupHostHint.setText("That address or port isn't valid.");
+                return;
+            }
+            RelayService.setComputer(this, h, pt);
+            if (!RelayService.isEnabled(this)) RelayService.start(this);
+            refresh();
+        });
+
+        s = steps[3] = new Step(c, 4, "Connect the computer (at home)");
+        s.say("adb stays closed until the computer opens it, now and after every phone restart. With the phone on "
+                + "the same Wi-Fi as the computer, turn on Developer options › Wireless debugging.");
+        s.button(outlinedButton("Open Developer options")).setOnClickListener(v ->
+                startActivity(new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)));
+        wifiStepState = s.say("");
+        s.say("Only the first time: tap \"Pair device with pairing code\" and run, with the address, port and code "
+                + "it shows:");
+        s.code("podman exec adb-relay-adb adb pair <address>:<port> <code>");
+        s.say("Then, with the port shown on the Wireless debugging screen itself (not the pairing port):");
+        s.code("scripts/after-reboot.sh <port>");
+        s.say("The first time, it also gives the relay this app's certificate, so the relay lets this phone in.");
+
+        s = steps[4] = new Step(c, 5, "Trust the computer");
+        trustStepDetail = s.say("");
+        trustStepButton = s.button(filledButton("Trust this computer"));
+        trustStepButton.setOnClickListener(v -> {
+            if (Tls.trustPending(getApplicationContext())) RelayService.connectNow(this);
+            refresh();
+        });
+
+        s = steps[5] = new Step(c, 6, "Approve this app in adb");
+        appStepDetail = s.say("");
+        appStepButton = s.button(filledButton("Approve this app in adb"));
+        appStepButton.setOnClickListener(v -> {
+            if (guardBusy) return;
+            guardBusy = true;
+            Context app = getApplicationContext();
+            new Thread(() -> { Guard.apply(app, true); guardBusy = false; }).start();
+        });
+
+        s = steps[6] = new Step(c, 7, "The computer runs its first command");
+        pcStepDetail = s.say("");
+        pcStepApprove = s.button(filledButton("Approve this computer"));
+        pcStepApprove.setOnClickListener(v -> runAsk(true));
+        pcStepCheck = s.button(outlinedButton("Check for a computer asking"));
+        pcStepCheck.setOnClickListener(v -> runAsk(false));
+
+        for (int i = 0; i < steps.length; i++) steps[i].mark.setTag(String.valueOf(i + 1));
+        setupClose = textButton("Everything is set up. Close");
+        setupClose.setOnClickListener(v -> { setupShown = false; refresh(); });
+        c.addView(setupClose);
+        return c;
+    }
+
+    /** Updates the setup card; returns true while the setup isn't finished. */
+    private boolean refreshSetup() {
+        android.content.SharedPreferences p = RelayService.prefs(this);
+        if (RelayService.computerUsed && !p.getBoolean(RelayService.PREF_COMPUTER_USED, false))
+            p.edit().putBoolean(RelayService.PREF_COMPUTER_USED, true).apply();
+        if (p.getBoolean(PREF_SETUP_DONE, false) && !setupShown) return false;
+        boolean approved = Guard.isApproved(this);
+        boolean trusted = Tls.trustedFingerprint(this) != null;
+        boolean hostSet = RelayService.computerHost != null && !RelayService.computerHost.isEmpty();
+        boolean connected = p.getBoolean(RelayService.PREF_EVER_CONNECTED, false);
+
+        steps[0].done = checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED;
+        steps[1].done = getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName());
+        steps[2].done = hostSet;
+        steps[3].done = RelayService.adbUp || approved;
+        steps[4].done = trusted;
+        steps[5].done = approved;
+        steps[6].done = p.getBoolean(RelayService.PREF_COMPUTER_USED, false);
+
+        // Set up before this screen existed (approved, trusted, connected): no need to walk through it again.
+        boolean all = approved && trusted && hostSet && connected;
+        if (!all) { all = true; for (Step st : steps) all &= st.done; }
+        if (all && !p.getBoolean(PREF_SETUP_DONE, false)) p.edit().putBoolean(PREF_SETUP_DONE, true).apply();
+        setupClose.setVisibility(all ? View.VISIBLE : View.GONE);
+        if (all && !setupShown) return false;
+
+        int current = -1;
+        for (int i = 0; i < steps.length; i++) if (!steps[i].done) { current = i; break; }
+        for (int i = 0; i < steps.length; i++) {
+            // A question the phone is asking right now (trust, a new key) opens its step even out of order.
+            boolean asking = (i == 4 && Tls.pendingRelayFp != null) || (i == 6 && Approver.pendingFp != null);
+            steps[i].show(steps[i].done ? 0 : (i == current || asking) ? 1 : 2);
+        }
+
+        boolean wifiDebug = Settings.Global.getInt(getContentResolver(), "adb_wifi_enabled", 0) == 1;
+        wifiStepState.setText(wifiDebug
+                ? "Wireless debugging: on ✓ Now the computer, below. This step ticks itself once after-reboot.sh has "
+                  + "opened adb."
+                : "Wireless debugging: off. This step ticks itself once after-reboot.sh has opened adb.");
+        wifiStepState.setTextColor(wifiDebug ? cOk : cText2);
+
+        String pfp = Tls.pendingRelayFp;
+        if (pfp != null) {
+            trustStepDetail.setText("The app reached the computer. Trust it only if this fingerprint matches the one "
+                    + "the computer shows (openssl x509 -in relay/tls/relay.crt -noout -fingerprint -sha256):\n" + pfp);
+        } else {
+            RelayService.State st = RelayService.isEnabled(this) ? RelayService.shownState() : RelayService.State.OFF;
+            String t = "Waiting for the app to reach the computer. It then shows the computer's fingerprint here.\nNow: "
+                    + shortTitle(st) + ".\nIf after-reboot.sh gave up waiting meanwhile, that's fine: the app connects as soon as "
+                    + "you trust the computer.";
+            if (!RelayService.lastError.isEmpty()) t += "\n" + RelayService.lastError;
+            trustStepDetail.setText(t);
+        }
+        trustStepButton.setVisibility(pfp != null ? View.VISIBLE : View.GONE);
+
+        String a = "So the app can guard adb and open and close it by itself. Plug the phone into a USB cable first: "
+                + "without one, the phone closes its \"Allow debugging?\" question at once. Then tap the button, check "
+                + "that the fingerprint in the question matches this one, tick \"Always allow\", and allow:\n"
+                + AdbClient.fingerprint();
+        if (guardBusy) a += "\n\nWaiting for your answer on the phone…";
+        else if (!Guard.status.isEmpty()) a += "\n\n" + Guard.status;
+        appStepDetail.setText(a);
+        appStepButton.setEnabled(!guardBusy);
+
+        String fp = Approver.pendingFp;
+        String d;
+        if (fp != null) {
+            d = "A computer asks for adb access. Approve it only if this fingerprint matches the one in "
+                    + "podman logs adb-relay-adb | grep fingerprint\n" + fp;
+            if (askBusy) d += "\n\nApproving…";
+        } else {
+            d = "This ticks itself when a command from the computer goes through, for example the check at the end of "
+                    + "after-reboot.sh, or:\n podman exec adb-relay-adb phone test shell echo ok\nIf the computer's adb "
+                    + "key isn't trusted yet (it was paired in step 4, so usually it is), it shows up here to approve.";
+            if (askBusy) d += "\n\nChecking…";
+            else if (!Approver.status.isEmpty()) d += "\n\n" + Approver.status;
+        }
+        pcStepDetail.setText(d);
+        pcStepApprove.setVisibility(fp != null ? View.VISIBLE : View.GONE);
+        pcStepApprove.setEnabled(!askBusy);
+        pcStepCheck.setVisibility(fp == null && approved ? View.VISIBLE : View.GONE);
+        pcStepCheck.setEnabled(!askBusy);
+        return true;
     }
 
     private View buildLogPage() {
@@ -417,12 +743,14 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void showTab(boolean log) {
-        showingLog = log;
-        statusPage.setVisibility(log ? View.GONE : View.VISIBLE);
-        logPage.setVisibility(log ? View.VISIBLE : View.GONE);
-        styleTab(tabStatus, !log);
-        styleTab(tabLog, log);
+    private void showTab(int t) {
+        showingLog = t == 1;
+        statusPage.setVisibility(t == 0 ? View.VISIBLE : View.GONE);
+        logPage.setVisibility(t == 1 ? View.VISIBLE : View.GONE);
+        settingsPage.setVisibility(t == 2 ? View.VISIBLE : View.GONE);
+        styleTab(tabStatus, t == 0);
+        styleTab(tabLog, t == 1);
+        styleTab(tabSettings, t == 2);
         shownLogVersion = -1;
         refresh();
     }
@@ -434,6 +762,9 @@ public class MainActivity extends Activity {
     }
 
     private void refreshStatus() {
+        boolean setup = refreshSetup();
+        setupCard.setVisibility(setup ? View.VISIBLE : View.GONE);
+        for (int i : new int[]{0, 3}) dailyCards.get(i).setVisibility(View.VISIBLE);   // the line, adb
         boolean enabled = RelayService.isEnabled(this);
         RelayService.State s = enabled ? RelayService.shownState() : RelayService.State.OFF;
         int color;
@@ -499,6 +830,7 @@ public class MainActivity extends Activity {
         boolean approved = Guard.isApproved(this);
         boolean on = Guard.rulesOk || Guard.doneThisBoot(this);
         guardTitle.setText(on ? "Protection: on" : "Protection: off");
+        protOffCard.setVisibility(on ? View.GONE : View.VISIBLE);
         StringBuilder gd = new StringBuilder();
         if (on) gd.append("Only this app can connect to adb on the phone, and only from inside the phone.");
         else if (!approved) gd.append("The app needs adb approval once (USB cable or pairing) to turn protection on after every restart.");
@@ -531,6 +863,8 @@ public class MainActivity extends Activity {
 
         boolean exempt = getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName());
         batteryCard.setVisibility(exempt ? View.GONE : View.VISIBLE);
+        // During the setup the main screen shows only its steps (Settings stays up to date).
+        if (setup) for (View v : dailyCards) v.setVisibility(View.GONE);
     }
 
     private static String shortTitle(RelayService.State s) {
