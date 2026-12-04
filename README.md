@@ -4,12 +4,23 @@
 
 **Remote adb to your own Android phone, from anywhere, without opening a single port on the phone.**
 
-The phone calls *out* to your computer over your VPN, through a mutually-authenticated TLS tunnel, and joins
-that call to its own adb. Tools on the computer then use plain `adb` as if the phone were plugged in, whether
-the phone is on your home Wi-Fi, someone else's Wi-Fi, or mobile data.
+## What is this for?
 
-It was built for a devcontainer where several coding sessions (and AI agents) need to install and debug apps on
-one real phone, with the owner able to see, at a glance, who ran what.
+adb (the Android Debug Bridge) is how a computer takes charge of an Android phone. With it, the computer can
+install and remove apps, copy files to and from the phone, take screenshots, read the phone's logs when something
+breaks, give apps permissions the phone's own settings don't offer, and run scripts that tap and type on the
+phone.
+
+The catch: adb works only while the phone is plugged into the computer with a cable, or both are on the same
+Wi-Fi.
+
+adb-relay lifts that limit. Your computer reaches your phone wherever it is: at home, at work, on mobile data.
+From afar you can do what you'd otherwise do at the desk with the cable: copy the day's photos off the phone,
+install a test version of an app you're building, or let an AI agent that works on your app try each new version
+on your real phone while you're out.
+
+The phone stays closed to the outside. Nothing can connect to it: the phone itself calls your computer, and only
+yours. The app on the phone shows everything that was done on it, and which project did it.
 
 <p align="center">
   <img src="docs/screenshots/status.png" width="300" alt="Status: connected, adb open with auto-close, protection on">
@@ -18,6 +29,13 @@ one real phone, with the owner able to see, at a glance, who ran what.
 </p>
 
 ## How it works
+
+The phone calls *out* to your computer over your VPN, through a mutually-authenticated TLS tunnel, and joins
+that call to its own adb. Tools on the computer then use plain `adb` as if the phone were plugged in, whether
+the phone is on your home Wi-Fi, someone else's Wi-Fi, or mobile data.
+
+It was built for a devcontainer where several coding sessions (and AI agents) need to install and debug apps on
+one real phone, with the owner able to see, at a glance, who ran what.
 
 ```
  computer (devcontainer)                                            phone
