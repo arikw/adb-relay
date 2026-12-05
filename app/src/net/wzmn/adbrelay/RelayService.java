@@ -193,6 +193,7 @@ public class RelayService extends Service {
         startForeground(NOTIF_ID, buildNotification(State.DIALING), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
         if (!running) {
             running = true;
+            TouchOverlay.init(this);
             watchNetworks();
             new Thread(Tls::logCert, "cert").start();
             worker = new Thread(this::relayLoop, "relay");
@@ -241,6 +242,7 @@ public class RelayService extends Service {
             netCallback = null;
         }
         hangUp();
+        TouchOverlay.clear();
         if (worker != null) worker.interrupt();
         if (watcher != null) watcher.interrupt();
         state = State.OFF;
@@ -326,6 +328,7 @@ public class RelayService extends Service {
             } finally {
                 closeQuietly(pcSocket);
                 closeQuietly(adbSocket);
+                TouchOverlay.clear();           // the call ended: no taps left on the screen
             }
             if (!running) break;
             if (certPending && Tls.pendingRelayFp != null) {

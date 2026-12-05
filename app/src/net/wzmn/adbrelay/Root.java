@@ -18,10 +18,10 @@ final class Root {
     static boolean available() {
         Boolean c = cached;
         if (c != null) return c;
-        // On a userdebug build (ro.debuggable=1) adb's shell has su, but the su file itself is hidden from apps
-        // (SELinux), so looking for the file alone says "no" there.
+        // On a userdebug or eng build adb's shell has su, but the su file itself is hidden from apps (SELinux),
+        // and the app may not be able to read ro.debuggable either: the build type says it.
         boolean has = !"1".equals(prop("debug.adbrelay.noroot"))
-                && ("1".equals(prop("ro.debuggable"))
+                && ("userdebug".equals(android.os.Build.TYPE) || "eng".equals(android.os.Build.TYPE)
                     || new File("/system/xbin/su").exists() || new File("/system/bin/su").exists());
         cached = has;
         return has;

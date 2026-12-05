@@ -115,8 +115,10 @@ final class AdbSniffer {
                 return;
             }
             CommandLog.service(rest.isEmpty() ? "shell (interactive)" : "shell: " + rest);
+            TouchOverlay.onShell(rest);
         } else if (kind.equals("exec") || kind.equals("abb_exec") || kind.equals("abb")) {
             CommandLog.service(rest);
+            if (kind.equals("exec")) TouchOverlay.onShell(rest);
         } else if (!kind.isEmpty()) {
             CommandLog.service(service);
         }

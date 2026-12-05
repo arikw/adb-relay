@@ -52,6 +52,8 @@ public class MainActivity extends Activity {
     private View statusPage, logPage, settingsPage;
     /** Settings: what is set once (auto-close, the computer, protection, the setup steps). */
     private LinearLayout settingsCol;
+    private TextView tapsDetail;
+    private Button tapsButton;
     private boolean showingLog;
     private View protOffCard;
 
@@ -274,6 +276,27 @@ public class MainActivity extends Activity {
         askCheck.setOnClickListener(v -> runAsk(false));
         guard.addView(askCheck);
         settingsCol.addView(guard);
+
+        LinearLayout taps = card();
+        taps.addView(text("Show the computer's taps", 18, cText, true));
+        tapsDetail = text("", 14, cText2, false);
+        tapsDetail.setPadding(0, 8 * dp, 0, 8 * dp);
+        taps.addView(tapsDetail);
+        tapsButton = outlinedButton("");
+        tapsButton.setOnClickListener(v -> {
+            if (!TouchOverlay.allowed(this)) {
+                startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:" + getPackageName())));
+                RelayService.prefs(this).edit().putBoolean(TouchOverlay.PREF_SHOW, true).apply();
+            } else {
+                boolean on = !TouchOverlay.wanted(this);
+                RelayService.prefs(this).edit().putBoolean(TouchOverlay.PREF_SHOW, on).apply();
+                if (!on) TouchOverlay.clear();
+            }
+            refreshTaps();
+        });
+        taps.addView(tapsButton);
+        settingsCol.addView(taps);
 
         LinearLayout off = card();
         off.addView(text("Protection is off", 18, cBad, true));
@@ -790,6 +813,18 @@ public class MainActivity extends Activity {
 
     private void refresh() {
         if (showingLog) refreshLog(); else refreshStatus();
+        refreshTaps();
+    }
+
+    private void refreshTaps() {
+        boolean allowed = TouchOverlay.allowed(this), on = allowed && TouchOverlay.wanted(this);
+        tapsDetail.setText(!allowed
+                ? "Grey circles on the screen where the computer taps and swipes, and a short note for the keys it "
+                  + "presses, like Android's \"Show taps\" (which shows only fingers). Needs \"Display over other apps\"."
+                : on ? "On: grey circles show where the computer taps and swipes, and a short note for keys and typing."
+                       + " Nothing stays on the screen in between, or after the computer disconnects."
+                     : "Off.");
+        tapsButton.setText(!allowed ? "Allow \"Display over other apps\"" : on ? "Turn off" : "Turn on");
     }
 
     private void refreshStatus() {
