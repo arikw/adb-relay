@@ -857,13 +857,18 @@ public class MainActivity extends Activity {
         if (s == RelayService.State.WAITING || s == RelayService.State.NO_NETWORK) {
             linePrimary.setText("Connect now");
             linePrimary.setOnClickListener(v -> RelayService.connectNow(this));
+            linePrimary.setEnabled(true);
             linePrimary.setVisibility(View.VISIBLE);
         } else if (s == RelayService.State.ADB_CLOSED && can) {
-            linePrimary.setText("Open adb");
+            // Switched on but not listening yet (takes a second or two): say so, rather than ask again.
+            boolean opening = adbOn && System.currentTimeMillis() < RelayService.adbOpeningUntil;
+            linePrimary.setText(opening ? "Opening adb…" : "Open adb");
             linePrimary.setOnClickListener(v -> RelayService.adbSwitch(this, true));
+            linePrimary.setEnabled(!opening);
             linePrimary.setVisibility(View.VISIBLE);
         } else {
             linePrimary.setVisibility(View.GONE);
+            linePrimary.setEnabled(true);
         }
 
         adbTitle.setText(adbOn ? "adb on the phone: open" : "adb on the phone: closed");

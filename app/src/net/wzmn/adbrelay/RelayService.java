@@ -44,6 +44,8 @@ public class RelayService extends Service {
     static final String PREF_HOST = "computer_host", PREF_PORT = "computer_port";
     static final int ADB_PORT = 5555;
     static final long RETRY_MS = 5_000;
+    /** Until when adb was just switched on by hand and is expected to start listening. */
+    static volatile long adbOpeningUntil;
     static final long RETRY_MAX_MS = 5 * 60_000;
     /** A call shorter than this that carried no data counts as failed (the computer side wasn't listening). */
     static final long GOOD_CALL_MS = 10_000;
@@ -170,6 +172,7 @@ public class RelayService extends Service {
             boolean on = ACTION_ADB_ON.equals(intent.getAction());
             if (AdbSwitch.set(this, on, on ? "opened by hand" : "closed by hand")) {
                 lastUseAt = System.currentTimeMillis();
+                adbOpeningUntil = on ? lastUseAt + 30_000 : 0;
                 if (!on) hangUp();
                 retryMs = RETRY_MS;
                 poke();
@@ -270,7 +273,8 @@ public class RelayService extends Service {
             if (!adbListening()) {              // local check only, no radio
                 state = State.ADB_CLOSED;
                 adbWasListening = false;
-                waitFor(RETRY_MS * 2);
+                // Just switched on: adbd takes a moment to listen, so look again soon (not in 10 s).
+                waitFor(System.currentTimeMillis() < adbOpeningUntil ? 1_000 : RETRY_MS * 2);
                 continue;
             }
             if (!adbWasListening) {             // adb just opened: the idle timer starts now
