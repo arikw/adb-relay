@@ -5,16 +5,24 @@
 # with a key that is paired with the phone (pair: wireless debugging -> "Pair device with pairing code",
 # then `docker exec adb-relay-adb adb pair <phone LAN IP>:<pairing port> <code>`).
 # The first time (or after the app was reinstalled) it also approves the app's adb key, and copies the app's
-# TLS certificate to relay/tls/phone.crt (the one phone the relay lets in) and restarts the relay.
+# TLS certificate to relay/tls/phone.crt (phone2.crt for the second phone: the one phone that relay lets in)
+# and restarts that relay.
 # Without root on the phone (no `su` for adb's shell) it opens adb with `adb tcpip`, without the guard rules:
 # adb then listens on every network the phone is on while it's open (see the README).
 # Uses podman if it is installed, docker otherwise.
-# Usage: scripts/after-reboot.sh <wireless-debugging port>
+# Usage: scripts/after-reboot.sh <wireless-debugging port>             the first phone
+#        PHONE=2 scripts/after-reboot.sh <wireless-debugging port>     the second phone (relay 7001, `phone2`)
 set -eu
-PORT=${1:?usage: after-reboot.sh <wireless-debugging port>}
+PORT=${1:?usage: [PHONE=2] after-reboot.sh <wireless-debugging port>}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-. "$ROOT/local.env"          # PHONE_LAN_IP (not in git; see local.env.example)
-W=$PHONE_LAN_IP:$PORT
+. "$ROOT/local.env"          # PHONE_LAN_IP, PHONE2_LAN_IP (not in git; see local.env.example)
+if [ "${PHONE:-1}" = 2 ]; then
+  LAN=${PHONE2_LAN_IP:?set PHONE2_LAN_IP in local.env}; CRT_NAME=phone2.crt; RELAY=adb-relay-socat-2
+  VIA=127.0.0.1:5558; WRAP=phone2
+else
+  LAN=$PHONE_LAN_IP; CRT_NAME=phone.crt; RELAY=adb-relay-socat; VIA=127.0.0.1:5557; WRAP=phone
+fi
+W=$LAN:$PORT
 CT=$(command -v podman >/dev/null 2>&1 && echo podman || echo docker)
 adb() { "$CT" exec adb-relay-adb adb "$@"; }
 PKG=net.wzmn.adbrelay
@@ -49,15 +57,19 @@ fi
 adb -s "$W" shell pm grant $PKG android.permission.WRITE_SECURE_SETTINGS
 
 echo "3. the relay: lets in only this app's certificate"
-CRT=$ROOT/relay/tls/phone.crt
+CRT=$ROOT/relay/tls/$CRT_NAME
 if [ "$CERT" = "$(cat "$CRT" 2>/dev/null)" ]; then
   echo "   already has it"
 else
   [ -d "$ROOT/relay/tls" ] || { echo "no relay/tls: make the relay's key first (README, Setup)" >&2; exit 1; }
   [ -f "$CRT" ] && mv "$CRT" "$CRT.old"
   printf '%s\n' "$CERT" > "$CRT"
-  echo "   saved relay/tls/phone.crt; restarting the relay"
-  "$CT" stop adb-relay-socat >/dev/null && "$CT" start adb-relay-socat >/dev/null
+  if "$CT" inspect $RELAY >/dev/null 2>&1; then
+    echo "   saved relay/tls/$CRT_NAME; restarting the relay ($RELAY)"
+    "$CT" stop $RELAY >/dev/null && "$CT" start $RELAY >/dev/null
+  else
+    echo "   saved relay/tls/$CRT_NAME; there is no $RELAY container yet: create it (README), then run this again" >&2
+  fi
 fi
 
 if [ "$ROOT_OK" != yes ]; then
@@ -81,8 +93,8 @@ adb disconnect "$W" >/dev/null 2>&1 || true
 echo "6. waiting for the app to call in"
 for i in $(seq 1 12); do
   sleep 5
-  adb connect 127.0.0.1:5557 >/dev/null 2>&1 || true
-  if [ "$("$CT" exec adb-relay-adb phone adb-relay shell echo relay-ok 2>/dev/null)" = relay-ok ]; then
+  adb connect $VIA >/dev/null 2>&1 || true
+  if [ "$("$CT" exec adb-relay-adb $WRAP adb-relay shell echo relay-ok 2>/dev/null)" = relay-ok ]; then
     echo "OK: the phone answers through the relay. Wireless debugging can be turned off."
     exit 0
   fi
