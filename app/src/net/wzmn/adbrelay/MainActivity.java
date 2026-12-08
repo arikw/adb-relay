@@ -850,6 +850,8 @@ public class MainActivity extends Activity {
         }
         if ((s == RelayService.State.WAITING || s == RelayService.State.DIALING) && !RelayService.lastError.isEmpty())
             d += "\n" + RelayService.lastError;
+        if (Approver.pendingFp != null)
+            d += "\n\nA new computer asks for adb access, and can't run commands until you approve it (below).";
         lineDetail.setText(d);
         lineToggle.setText(enabled ? "Turn the app off" : "Turn on");
 
