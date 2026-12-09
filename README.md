@@ -188,6 +188,9 @@ Or inside the container, naming the project: `docker exec adb-relay-adb phone my
   "A new computer asks for adb access". Compare its fingerprint with
   `docker exec adb-relay-adb cat /root/.android/fingerprint` and tap "Approve this computer". Works from
   anywhere. With the key kept in its volume this happens once per phone.
+- **"This app's own adb key is no longer approved"** on the app's main card: Android dropped the app's key (it
+  does when a computer is paired over Wireless debugging). `scripts/app-key.sh` approves it again from
+  anywhere, through the relay. The app also uses its key once a day, so Android's 7-day limit doesn't remove it.
 - **After a phone reboot**, adb stays closed on purpose. At home, turn on Wireless debugging and run
   `scripts/after-reboot.sh <wireless-debugging port>`: it puts the firewall rules back, opens adb on 5555, and
   waits for the app to call in.

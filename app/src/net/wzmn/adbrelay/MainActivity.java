@@ -145,7 +145,19 @@ public class MainActivity extends Activity {
         if ("log".equals(i.getStringExtra("tab"))) showTab(1);
     }
 
-    @Override protected void onResume() { super.onResume(); Root.forget(); shownLogVersion = -1; handler.post(tick); }
+    @Override protected void onResume() {
+        super.onResume();
+        Root.forget();
+        shownLogVersion = -1;
+        handler.post(tick);
+        // Opening the app looks whether our adb key still works (at most once a minute), so the screen is current.
+        Context app = getApplicationContext();
+        if (Root.available() && Guard.isApproved(app) && System.currentTimeMillis() - lastKeyLook > 60_000) {
+            lastKeyLook = System.currentTimeMillis();
+            new Thread(() -> Guard.touch(app), "key").start();
+        }
+    }
+    private static long lastKeyLook;
     @Override protected void onPause() { handler.removeCallbacks(tick); super.onPause(); }
 
     // ---------------- pages ----------------
@@ -850,6 +862,10 @@ public class MainActivity extends Activity {
         }
         if ((s == RelayService.State.WAITING || s == RelayService.State.DIALING) && !RelayService.lastError.isEmpty())
             d += "\n" + RelayService.lastError;
+        if (Root.available() && Guard.keyLost(this))
+            d += "\n\nThis app's own adb key is no longer approved: Android removed it (it does when a computer is "
+                    + "paired over Wireless debugging). Until it is approved again the app can't turn protection on "
+                    + "after a reboot or approve a new computer. To fix it, on the computer (from anywhere): scripts/app-key.sh.";
         if (Approver.pendingFp != null)
             d += "\n\nA new computer asks for adb access, and can't run commands until you approve it (below).";
         lineDetail.setText(d);

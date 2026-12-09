@@ -89,7 +89,7 @@ public class RelayService extends Service {
     static volatile long lastUseAt = System.currentTimeMillis();
     /** Last seen: adbd listens on 127.0.0.1:5555 (for the setup screen). */
     static volatile boolean adbUp;
-    private long lastApprovalLook;
+    private long lastApprovalLook, lastKeyTouch;
     /** The computer opened a stream through the line (a command ran) since the app started. */
     static volatile boolean computerUsed;
     static final String PREF_EVER_CONNECTED = "ever_connected", PREF_COMPUTER_USED = "computer_used";
@@ -263,6 +263,13 @@ public class RelayService extends Service {
             if (Root.available() && !Guard.isApproved(this) && System.currentTimeMillis() - lastApprovalLook > 30_000 && adbListening()) {
                 lastApprovalLook = System.currentTimeMillis();
                 Guard.apply(this, false);
+            }
+            // Once a day use our key, so Android doesn't forget it; when it was lost, look every half hour
+            // whether it is back (the computer's after-reboot.sh puts it back).
+            if (Root.available() && Guard.isApproved(this) && (Guard.keyDue(this) || Guard.keyLost(this))
+                    && System.currentTimeMillis() - lastKeyTouch > 30 * 60_000 && adbListening()) {
+                lastKeyTouch = System.currentTimeMillis();
+                Guard.touch(this);
             }
             if (!hasNetwork()) {
                 state = State.NO_NETWORK;
