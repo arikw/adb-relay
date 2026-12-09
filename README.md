@@ -90,9 +90,8 @@ the same, with less protection, and the app says so on its Settings tab:
   adb's key approval alone: only a computer whose key you approved gets in. Keep adb closed when you don't use
   it, and the auto-close time short.
 - **A new computer key is approved on the phone itself:** its "Allow debugging?" question (some phones, GrapheneOS
-  among them, show it only with a USB cable plugged in), or pairing in Wireless debugging at home. So keep the
-  computer's key across restarts: run the adb container with `-v adb-relay-key:/root/.android` instead of the
-  `--tmpfs` line, and approve it once.
+  among them, show it only with a USB cable plugged in), or pairing in Wireless debugging at home. That's why the
+  adb container keeps its key across restarts (the `adb-relay-key` volume): approve it once.
 
 ## Install
 
