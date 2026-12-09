@@ -16,8 +16,13 @@ final class AdbSwitch {
         return c.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED;
     }
 
+    /**
+     * adb is on: the switch says so, or adbd answers on its port inside the phone. (On Android 17 an app may not
+     * be able to read the switch, and then reads it as off; adbd answering settles it.)
+     */
     static boolean isOn(Context c) {
-        return Settings.Global.getInt(c.getContentResolver(), Settings.Global.ADB_ENABLED, 0) == 1;
+        return "1".equals(Settings.Global.getString(c.getContentResolver(), Settings.Global.ADB_ENABLED))
+                || RelayService.adbUp;
     }
 
     /** Returns false if this app may not change the switch. */
