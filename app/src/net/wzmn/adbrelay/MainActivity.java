@@ -55,7 +55,7 @@ public class MainActivity extends Activity {
     private TextView tapsDetail;
     private Button tapsButton;
     private boolean showingLog;
-    private View protOffCard;
+    private View protOffCard, guardCard;
 
     private View dot;
     private TextView lineTitle, lineDetail;
@@ -288,6 +288,7 @@ public class MainActivity extends Activity {
         askCheck.setOnClickListener(v -> runAsk(false));
         guard.addView(askCheck);
         settingsCol.addView(guard);
+        guardCard = guard;
 
         LinearLayout taps = card();
         taps.addView(text("Show the computer's taps", 18, cText, true));
@@ -317,7 +318,7 @@ public class MainActivity extends Activity {
         offT.setPadding(0, 8 * dp, 0, 12 * dp);
         off.addView(offT);
         Button toSettings = outlinedButton("Open settings");
-        toSettings.setOnClickListener(v -> showTab(2));
+        toSettings.setOnClickListener(v -> { showTab(2); point(guardCard); });
         off.addView(toSettings);
         protOffCard = off;
         page.addView(off);
@@ -809,6 +810,16 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** Scrolls the Settings page to a card and lights it up for a moment, so it's clear where a button led. */
+    private void point(View card) {
+        ScrollView sv = (ScrollView) settingsPage;
+        sv.post(() -> {
+            sv.smoothScrollTo(0, Math.max(0, card.getTop() - 16 * dp));
+            card.setBackground(rounded(cAccentSoft, cAccent));
+            handler.postDelayed(() -> card.setBackground(rounded(cCard, 0)), 1800);
+        });
+    }
+
     private void showTab(int t) {
         showingLog = t == 1;
         statusPage.setVisibility(t == 0 ? View.VISIBLE : View.GONE);
@@ -920,8 +931,12 @@ public class MainActivity extends Activity {
         boolean approved = Guard.isApproved(this);
         boolean root = Root.available();
         boolean on = root && (Guard.rulesOk || Guard.doneThisBoot(this));
-        guardTitle.setText(on ? "Protection: on" : root ? "Protection: off" : "Protection: not available (no root)");
-        protOffCard.setVisibility(on || !root ? View.GONE : View.VISIBLE);
+        // Nothing listens on adb's port (after a reboot it stays closed until the computer opens it): then there is
+        // nothing to guard yet, and no reason for alarm.
+        boolean exposed = root && !on && RelayService.adbUp;
+        guardTitle.setText(on ? "Protection: on" : !root ? "Protection: not available (no root)"
+                : exposed ? "Protection: off" : "Protection: turns on when adb opens");
+        protOffCard.setVisibility(exposed ? View.VISIBLE : View.GONE);
         StringBuilder gd = new StringBuilder();
         if (!root) gd.append("Guarding adb needs root (su from adb's shell), which this phone doesn't have. So while adb "
                 + "is open, it listens on every network the phone is on, not only inside the phone, and any app on "
