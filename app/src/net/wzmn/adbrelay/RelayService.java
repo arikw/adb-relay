@@ -480,9 +480,10 @@ public class RelayService extends Service {
             try {
                 int n;
                 while ((n = in.read(buf)) > 0) {
+                    // watch before passing on: the far side can't answer (or close) before we've seen the bytes
+                    if (sniffer != null) sniffer.feed(buf, 0, n);
                     out.write(buf, 0, n);
                     out.flush();
-                    if (sniffer != null) sniffer.feed(buf, 0, n);
                     lastBytesAt = System.currentTimeMillis();
                 }
             } catch (IOException ignored) {

@@ -41,6 +41,25 @@ final class AdbSniffer {
     static final class Shot {
         final boolean v2;            // "shell,v2": the output comes in packets (id, length, data)
         String project = CommandLog.UNKNOWN;   // who ran it, as the command log shows it
+        String file;                 // "screencap -p /path.png": saved on the phone, not sent back
+        boolean pull;                // a sync stream pulling that file: the data comes as DATA chunks
+
+        /** The file's bytes from a pull's answer: DATA chunks (id, length, data) up to DONE. */
+        byte[] pulled() {
+            byte[] d = data.toByteArray();
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            int i = 0;
+            // skip what came before the file (answers to STAT and the like): find the first DATA chunk
+            while (i + 8 <= d.length && !(d[i] == 'D' && d[i + 1] == 'A' && d[i + 2] == 'T' && d[i + 3] == 'A'
+                    && i + 12 <= d.length && (d[i + 8] & 0xff) == 0x89 && d[i + 9] == 'P')) i++;
+            while (i + 8 <= d.length && d[i] == 'D' && d[i + 1] == 'A' && d[i + 2] == 'T' && d[i + 3] == 'A') {
+                int len = ByteBuffer.wrap(d, i + 4, 4).order(ByteOrder.LITTLE_ENDIAN).getInt();
+                if (len < 0 || i + 8 + len > d.length) break;
+                out.write(d, i + 8, len);
+                i += 8 + len;
+            }
+            return out.toByteArray();
+        }
         final ByteArrayOutputStream data = new ByteArrayOutputStream();
         Shot(boolean v2) { this.v2 = v2; }
 
@@ -60,6 +79,14 @@ final class AdbSniffer {
             return out.toByteArray();
         }
     }
+    /**
+     * Screenshots saved to a file on the phone ("screencap -p /path.png"), by path: the effect waits up to
+     * PULL_WAIT_MS for the computer to pull that file, to show the picture in it; without a pull it runs without.
+     */
+    private static final ConcurrentHashMap<String, Shot> SAVED = new ConcurrentHashMap<>();
+    private static final long PULL_WAIT_MS = 3000;
+    private static final android.os.Handler TIMER = new android.os.Handler(android.os.Looper.getMainLooper());
+    private static final Pattern SHOT_FILE = Pattern.compile("screencap\\b[^;&|]*?\\s(/[^\\s;&|'\"]+)");
     private Shot sink;               // the screenshot this message's payload belongs to, if any
     /** true: computer to phone (logs commands); false: phone to computer (only marks use). */
     private final boolean fromComputer;
@@ -123,6 +150,8 @@ final class AdbSniffer {
             if (service.contains("screencap")) {
                 TouchOverlay.onScreenshotStart();        // first: hide our layer before the picture is taken
                 shot = new Shot(service.startsWith("shell,v2"));
+                Matcher f = SHOT_FILE.matcher(service);
+                if (f.find()) shot.file = f.group(1);
                 SHOTS.put(arg0, shot);
             }
             logService(service);
@@ -137,11 +166,30 @@ final class AdbSniffer {
                 CommandLog.service("push " + (comma > 0 ? path.substring(0, comma) : path));
             } else if (id.equals("RECV") || id.equals("RCV2")) {
                 CommandLog.service("pull " + path);
+                Shot saved = SAVED.remove(path);
+                if (saved != null) {                    // the screenshot's file: keep it as it goes by
+                    Shot sh = new Shot(false);
+                    sh.pull = true;
+                    sh.project = saved.project;
+                    SHOTS.put(arg0, sh);
+                }
             }
         } else if (cmd == A_CLSE) {
             syncStreams.remove(arg0);
             Shot sh = SHOTS.remove(arg0);
-            if (sh != null) new Thread(() -> TouchOverlay.onScreenshotDone(sh.bytes(), sh.project), "screenshot").start();
+            if (sh == null) return;
+            if (sh.pull) {
+                new Thread(() -> TouchOverlay.onScreenshotDone(sh.pulled(), sh.project), "screenshot").start();
+                return;
+            }
+            if (sh.file != null) {
+                SAVED.put(sh.file, sh);
+                TIMER.postDelayed(() -> {
+                    if (SAVED.remove(sh.file, sh)) TouchOverlay.onScreenshotDone(null, sh.project);   // not pulled
+                }, PULL_WAIT_MS);
+                return;
+            }
+            new Thread(() -> TouchOverlay.onScreenshotDone(sh.bytes(), sh.project), "screenshot").start();
         }
     }
 

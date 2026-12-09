@@ -80,6 +80,21 @@ final class TouchOverlay {
         });
     }
 
+    private static android.graphics.Bitmap decode(byte[] png) {
+        if (png == null || png.length <= 8) return null;
+        try {
+            android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+            o.inSampleSize = 3;
+            return android.graphics.BitmapFactory.decodeByteArray(png, 0, png.length, o);
+        } catch (Throwable e) {
+            return null;
+        }
+    }
+
+    /**
+     * A screenshot command finished (for one saved to a file: once the computer pulled it, or gave up waiting).
+     * png: the picture as it went to the computer, if it did.
+     */
     static void onScreenshotDone(byte[] png, String project) {
         Context c = app;
         if (main != null) main.post(() -> {
@@ -87,16 +102,7 @@ final class TouchOverlay {
             if (capturing == 0 && layer != null) layer.setVisibility(View.VISIBLE);
         });
         if (c == null || !wanted(c) || !allowed(c)) return;
-        // The picture itself, when it went back to the computer (screencap -p to its output), made small.
-        android.graphics.Bitmap pic = null;
-        if (png != null && png.length > 8) {
-            try {
-                android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
-                o.inSampleSize = 3;
-                pic = android.graphics.BitmapFactory.decodeByteArray(png, 0, png.length, o);
-            } catch (Throwable ignored) { }
-        }
-        android.graphics.Bitmap shown = pic;
+        android.graphics.Bitmap shown = decode(png);   // the picture itself, made small
         main.post(() -> {
             try {
                 if (layer == null) {
