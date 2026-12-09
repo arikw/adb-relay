@@ -41,5 +41,11 @@ if [ "${1:-}" = --device ]; then
   done
   [ -n "$S" ] || { echo "phone: no connected phone has the serial $WANT (refusing)" >&2; exit 3; }
 fi
+case "$1" in
+  root|unroot)
+    echo "phone: \"adb $1\" is refused: adb on a phone never runs as root (owner's rule). Root is per command:" >&2
+    echo "       phone <project> shell 'su 0 <cmd>'" >&2
+    exit 4 ;;
+esac
 tag $S "$(printf '%s ' "$@")"
 exec adb -s $S "$@"
