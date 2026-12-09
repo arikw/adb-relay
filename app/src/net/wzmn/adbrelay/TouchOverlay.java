@@ -64,7 +64,8 @@ final class TouchOverlay {
 
     /**
      * A screenshot command finished (its stream closed, so the picture is already taken and the flash can't end up
-     * in it): a short white flash, then a note. Any thread.
+     * in it): like the phone's own screenshot, a white flash, the shutter sound, and the screen shrinking into a
+     * corner, then a note. Any thread.
      */
     static void onScreenshotDone() {
         Context c = app;
@@ -76,10 +77,22 @@ final class TouchOverlay {
                     c.getSystemService(WindowManager.class).addView(layer, params());
                 }
                 layer.flash();
+                shutter();
             } catch (Exception e) {
                 layer = null;
             }
         });
+    }
+
+    private static android.media.MediaActionSound sound;
+
+    /** The camera's shutter click, the sound the phone makes for its own screenshots (follows the phone's sound settings). */
+    private static void shutter() {
+        if (sound == null) {
+            sound = new android.media.MediaActionSound();
+            sound.load(android.media.MediaActionSound.SHUTTER_CLICK);
+        }
+        sound.play(android.media.MediaActionSound.SHUTTER_CLICK);
     }
 
     /** The call ended (or the owner switched it off): take the layer away now. Any thread. */
@@ -257,8 +270,11 @@ final class TouchOverlay {
         private final List<Pending> pending = new ArrayList<>();   // motionevents wait for their time
         private Spot live;
         private long flashAt = -1;
-        private final Paint white = new Paint();
-        private static final long FLASH_MS = 350;
+        private final Paint white = new Paint(), frame = new Paint(Paint.ANTI_ALIAS_FLAG),
+                frameFill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        // The flash rises for UP ms and fades until FLASH_MS; meanwhile the screen's outline shrinks into the bottom
+        // left corner (SHRINK_MS), stays there, and fades out by SHOT_MS.
+        private static final long UP = 90, FLASH_MS = 600, SHRINK_MS = 650, SHOT_MS = 2200;
         private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), ring = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint chip = new Paint(Paint.ANTI_ALIAS_FLAG), words = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final float radius, dp;
@@ -279,7 +295,7 @@ final class TouchOverlay {
 
         void flash() {
             flashAt = SystemClock.uptimeMillis();
-            labels.add(new Label(flashAt + FLASH_MS / 2, "Screenshot taken"));
+            labels.add(new Label(flashAt + SHRINK_MS, "Screenshot taken"));
             postInvalidateOnAnimation();
         }
 
@@ -345,12 +361,34 @@ final class TouchOverlay {
 
             c.translate(loc[0], loc[1]);
             if (flashAt >= 0) {
-                float k = (now - flashAt) / (float) FLASH_MS;
-                if (k >= 1) flashAt = -1;
+                long t = now - flashAt;
+                if (t >= SHOT_MS) flashAt = -1;
                 else {
                     busy = true;
-                    white.setColor(Color.argb((int) (255 * (1 - k) * (1 - k)), 255, 255, 255));   // bright, then fades
-                    c.drawRect(0, 0, getWidth(), getHeight(), white);
+                    float W = getWidth(), H = getHeight();
+                    if (t < FLASH_MS) {     // the flash: up fast, then down
+                        float a = t < UP ? t / (float) UP : 1f - (t - UP) / (float) (FLASH_MS - UP);
+                        white.setColor(Color.argb((int) (255 * a), 255, 255, 255));
+                        c.drawRect(0, 0, W, H, white);
+                    }
+                    // the screen's outline shrinking into the corner, eased out
+                    float k = Math.min(1f, t / (float) SHRINK_MS);
+                    k = 1f - (1f - k) * (1f - k) * (1f - k);
+                    float tw = W * 0.28f, th = H * 0.28f, m = 24 * dp;
+                    float l = m * k, b = H - (140 * dp + 40 * dp) * k;
+                    float w = W + (tw - W) * k, h = H + (th - H) * k;
+                    float fade = t > SHOT_MS - 400 ? (SHOT_MS - t) / 400f : 1f;
+                    frame.setStyle(Paint.Style.STROKE);
+                    frame.setStrokeWidth(3 * dp);
+                    frame.setColor(Color.argb((int) (255 * fade), 255, 255, 255));
+                    frameFill.setColor(Color.argb((int) (90 * fade * k), 200, 200, 200));
+                    RectF r = new RectF(l, b - h, l + w, b);
+                    float rad = 18 * dp * k;
+                    c.drawRoundRect(r, rad, rad, frameFill);
+                    c.drawRoundRect(r, rad, rad, frame);
+                    frame.setStrokeWidth(1 * dp);
+                    frame.setColor(Color.argb((int) (160 * fade), 40, 40, 40));
+                    c.drawRoundRect(r, rad, rad, frame);
                 }
             }
             float y = getHeight() - 140 * dp;
