@@ -8,6 +8,7 @@ import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -26,15 +27,46 @@ final class AdbSniffer {
             "^: adb-relay project=([A-Za-z0-9._-]{1,64}) b64=([A-Za-z0-9+/=]*)\\s*$");
 
     private final byte[] hdr = new byte[24];
-    private int hdrPos, payloadLeft, cmd, arg0;
+    private int hdrPos, payloadLeft, cmd, arg0, arg1;
     private final ByteArrayOutputStream payload = new ByteArrayOutputStream();
     private final Set<Integer> syncStreams = new HashSet<>();
-    /** Streams running a screenshot (screencap): when one closes, the picture is taken. */
-    private final Set<Integer> shotStreams = new HashSet<>();
+    /**
+     * Streams running a screenshot (screencap), by the computer's stream id, shared by both directions of a call:
+     * the phone's answer (the picture, when it is sent back) is kept to show it shrinking into the corner, and
+     * when the stream closes the picture is taken. Nothing of it is stored.
+     */
+    private static final ConcurrentHashMap<Integer, Shot> SHOTS = new ConcurrentHashMap<>();
+    private static final int SHOT_MAX = 24 * 1024 * 1024;
+
+    static final class Shot {
+        final boolean v2;            // "shell,v2": the output comes in packets (id, length, data)
+        final ByteArrayOutputStream data = new ByteArrayOutputStream();
+        Shot(boolean v2) { this.v2 = v2; }
+
+        /** The picture's bytes (PNG), or what came back if it wasn't sent back (screencap to a file). */
+        byte[] bytes() {
+            byte[] d = data.toByteArray();
+            if (!v2) return d;
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            int i = 0;
+            while (i + 5 <= d.length) {
+                int id = d[i] & 0xff;
+                int len = ByteBuffer.wrap(d, i + 1, 4).order(ByteOrder.LITTLE_ENDIAN).getInt();
+                if (len < 0 || i + 5 + len > d.length) break;
+                if (id == 1) out.write(d, i + 5, len);           // stdout
+                i += 5 + len;
+            }
+            return out.toByteArray();
+        }
+    }
+    private Shot sink;               // the screenshot this message's payload belongs to, if any
     /** true: computer to phone (logs commands); false: phone to computer (only marks use). */
     private final boolean fromComputer;
 
-    AdbSniffer(boolean fromComputer) { this.fromComputer = fromComputer; }
+    AdbSniffer(boolean fromComputer) {
+        this.fromComputer = fromComputer;
+        if (fromComputer) SHOTS.clear();      // a new call: stream ids start over
+    }
 
     void feed(byte[] b, int off, int n) {
         try {
@@ -50,8 +82,10 @@ final class AdbSniffer {
                     ByteBuffer h = ByteBuffer.wrap(hdr).order(ByteOrder.LITTLE_ENDIAN);
                     cmd = h.getInt();
                     arg0 = h.getInt();
-                    h.getInt();
+                    arg1 = h.getInt();
                     payloadLeft = h.getInt();
+                    // The phone writing to a screenshot stream (arg1 = the computer's id for it): keep the picture.
+                    sink = !fromComputer && cmd == A_WRTE ? SHOTS.get(arg1) : null;
                     payload.reset();
                     if (payloadLeft < 0 || payloadLeft > 16 * 1024 * 1024) { payloadLeft = 0; continue; }
                     if (payloadLeft == 0) message();
@@ -59,6 +93,8 @@ final class AdbSniffer {
                     int take = Math.min(payloadLeft, end - off);
                     int keep = Math.min(take, KEEP - payload.size());
                     if (keep > 0) payload.write(b, off, keep);
+                    Shot sh = sink;
+                    if (sh != null && sh.data.size() + take <= SHOT_MAX) sh.data.write(b, off, take);
                     off += take;
                     payloadLeft -= take;
                     if (payloadLeft == 0) message();
@@ -82,7 +118,7 @@ final class AdbSniffer {
                 syncStreams.add(arg0);
                 return;
             }
-            if (service.contains("screencap")) shotStreams.add(arg0);
+            if (service.contains("screencap")) SHOTS.put(arg0, new Shot(service.startsWith("shell,v2")));
             logService(service);
         } else if (cmd == A_WRTE && syncStreams.contains(arg0) && p.length >= 8) {
             String id = new String(p, 0, 4, StandardCharsets.US_ASCII);
@@ -97,7 +133,8 @@ final class AdbSniffer {
             }
         } else if (cmd == A_CLSE) {
             syncStreams.remove(arg0);
-            if (shotStreams.remove(arg0)) TouchOverlay.onScreenshotDone();
+            Shot sh = SHOTS.remove(arg0);
+            if (sh != null) new Thread(() -> TouchOverlay.onScreenshotDone(sh.bytes()), "screenshot").start();
         }
     }
 

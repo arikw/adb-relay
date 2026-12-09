@@ -67,16 +67,26 @@ final class TouchOverlay {
      * in it): like the phone's own screenshot, a white flash, the shutter sound, and the screen shrinking into a
      * corner, then a note. Any thread.
      */
-    static void onScreenshotDone() {
+    static void onScreenshotDone(byte[] png) {
         Context c = app;
         if (c == null || !wanted(c) || !allowed(c)) return;
+        // The picture itself, when it went back to the computer (screencap -p to its output), made small.
+        android.graphics.Bitmap pic = null;
+        if (png != null && png.length > 8) {
+            try {
+                android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+                o.inSampleSize = 3;
+                pic = android.graphics.BitmapFactory.decodeByteArray(png, 0, png.length, o);
+            } catch (Throwable ignored) { }
+        }
+        android.graphics.Bitmap shown = pic;
         main.post(() -> {
             try {
                 if (layer == null) {
                     layer = new Layer(c);
                     c.getSystemService(WindowManager.class).addView(layer, params());
                 }
-                layer.flash();
+                layer.flash(shown);
                 shutter();
             } catch (Exception e) {
                 layer = null;
@@ -293,7 +303,11 @@ final class TouchOverlay {
             words.setTextSize(14 * c.getResources().getDisplayMetrics().scaledDensity);
         }
 
-        void flash() {
+        private android.graphics.Bitmap pic;
+        private final Paint picPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
+
+        void flash(android.graphics.Bitmap picture) {
+            pic = picture;
             flashAt = SystemClock.uptimeMillis();
             labels.add(new Label(flashAt + SHRINK_MS, "Screenshot taken"));
             postInvalidateOnAnimation();
@@ -362,7 +376,7 @@ final class TouchOverlay {
             c.translate(loc[0], loc[1]);
             if (flashAt >= 0) {
                 long t = now - flashAt;
-                if (t >= SHOT_MS) flashAt = -1;
+                if (t >= SHOT_MS) { flashAt = -1; pic = null; }
                 else {
                     busy = true;
                     float W = getWidth(), H = getHeight();
@@ -384,7 +398,15 @@ final class TouchOverlay {
                     frameFill.setColor(Color.argb((int) (90 * fade * k), 200, 200, 200));
                     RectF r = new RectF(l, b - h, l + w, b);
                     float rad = 18 * dp * k;
-                    c.drawRoundRect(r, rad, rad, frameFill);
+                    if (pic != null) {          // the screenshot itself, in the shrinking frame
+                        picPaint.setAlpha((int) (255 * fade));
+                        c.save();
+                        android.graphics.Path clip = new android.graphics.Path();
+                        clip.addRoundRect(r, rad, rad, android.graphics.Path.Direction.CW);
+                        c.clipPath(clip);
+                        c.drawBitmap(pic, null, r, picPaint);
+                        c.restore();
+                    } else c.drawRoundRect(r, rad, rad, frameFill);
                     c.drawRoundRect(r, rad, rad, frame);
                     frame.setStrokeWidth(1 * dp);
                     frame.setColor(Color.argb((int) (160 * fade), 40, 40, 40));
