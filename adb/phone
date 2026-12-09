@@ -20,6 +20,9 @@ case "$1" in
     echo "phone: \"$1\" is an adb command, not a project name." >&2; usage ;;
 esac
 P=$(printf %s "$1" | tr -c 'A-Za-z0-9._-' '_' | cut -c1-64); shift
+tag() {   # tag <serial> <command text>: tells that phone's app which project the next command is for
+  adb -s "$1" shell ": adb-relay project=$P b64=$(printf '%s' "$2" | cut -c1-500 | base64 | tr -d '\n')" >/dev/null 2>&1 || true
+}
 S=127.0.0.1:5557
 if [ "${1:-}" = --device ]; then
   WANT=${2:?phone: --device needs a serial}; shift 2
@@ -30,11 +33,13 @@ if [ "${1:-}" = --device ]; then
     T=$(adb devices -l 2>/dev/null | sed -n "s/^$R[[:space:]]*device .*transport_id:\([0-9]*\).*/\1/p")
     [ -n "$T" ] || continue
     C=/tmp/phone-serial-$R-$T
-    [ -s "$C" ] || adb -s "$R" shell getprop ro.serialno 2>/dev/null | tr -d '\r\n' > "$C" || true
+    if [ ! -s "$C" ]; then
+      tag "$R" "shell getprop ro.serialno (which phone is this? looking for --device $WANT)"
+      adb -s "$R" shell getprop ro.serialno 2>/dev/null | tr -d '\r\n' > "$C" || true
+    fi
     if [ "$(cat "$C")" = "$WANT" ]; then S=$R; break; fi
   done
   [ -n "$S" ] || { echo "phone: no connected phone has the serial $WANT (refusing)" >&2; exit 3; }
 fi
-D=$(printf '%s ' "$@" | cut -c1-500 | base64 | tr -d '\n')
-adb -s $S shell ": adb-relay project=$P b64=$D" >/dev/null 2>&1 || true
+tag $S "$(printf '%s ' "$@")"
 exec adb -s $S "$@"
