@@ -1077,10 +1077,7 @@ public class MainActivity extends Activity {
         cIdle = night ? 0xFF8A8F98 : 0xFF7A7F87;
     }
 
-    private int projectColor(String p) {
-        int[] hues = {0xFF1565C0, 0xFF6A1B9A, 0xFF00838F, 0xFFAD1457, 0xFF4E342E, 0xFF2E7D32, 0xFFEF6C00, 0xFF283593};
-        return hues[(p.hashCode() & 0x7fffffff) % hues.length];
-    }
+    private int projectColor(String p) { return CommandLog.color(p); }
 
     private LinearLayout column(int l, int t, int r, int b) {
         LinearLayout v = new LinearLayout(this);

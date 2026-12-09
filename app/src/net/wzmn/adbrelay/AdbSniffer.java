@@ -40,6 +40,7 @@ final class AdbSniffer {
 
     static final class Shot {
         final boolean v2;            // "shell,v2": the output comes in packets (id, length, data)
+        String project = CommandLog.UNKNOWN;   // who ran it, as the command log shows it
         final ByteArrayOutputStream data = new ByteArrayOutputStream();
         Shot(boolean v2) { this.v2 = v2; }
 
@@ -118,8 +119,14 @@ final class AdbSniffer {
                 syncStreams.add(arg0);
                 return;
             }
-            if (service.contains("screencap")) SHOTS.put(arg0, new Shot(service.startsWith("shell,v2")));
+            Shot shot = null;
+            if (service.contains("screencap")) {
+                TouchOverlay.onScreenshotStart();        // first: hide our layer before the picture is taken
+                shot = new Shot(service.startsWith("shell,v2"));
+                SHOTS.put(arg0, shot);
+            }
             logService(service);
+            if (shot != null) shot.project = CommandLog.newestProject();
         } else if (cmd == A_WRTE && syncStreams.contains(arg0) && p.length >= 8) {
             String id = new String(p, 0, 4, StandardCharsets.US_ASCII);
             int len = ByteBuffer.wrap(p, 4, 4).order(ByteOrder.LITTLE_ENDIAN).getInt();
@@ -134,7 +141,7 @@ final class AdbSniffer {
         } else if (cmd == A_CLSE) {
             syncStreams.remove(arg0);
             Shot sh = SHOTS.remove(arg0);
-            if (sh != null) new Thread(() -> TouchOverlay.onScreenshotDone(sh.bytes()), "screenshot").start();
+            if (sh != null) new Thread(() -> TouchOverlay.onScreenshotDone(sh.bytes(), sh.project), "screenshot").start();
         }
     }
 

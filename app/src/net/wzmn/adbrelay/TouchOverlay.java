@@ -53,6 +53,7 @@ final class TouchOverlay {
             try {
                 if (layer == null) {
                     layer = new Layer(c);
+                    if (capturing > 0) layer.setVisibility(View.INVISIBLE);
                     c.getSystemService(WindowManager.class).addView(layer, params());
                 }
                 layer.add(evs);
@@ -67,8 +68,24 @@ final class TouchOverlay {
      * in it): like the phone's own screenshot, a white flash, the shutter sound, and the screen shrinking into a
      * corner, then a note. Any thread.
      */
-    static void onScreenshotDone(byte[] png) {
+    /** Screenshots running now: while any is, the layer is hidden, so nothing of ours ends up in the picture. */
+    private static int capturing;
+
+    /** A screenshot command is starting: hide the layer at once (it runs before the picture is taken). Any thread. */
+    static void onScreenshotStart() {
+        if (main == null) return;
+        main.post(() -> {
+            capturing++;
+            if (layer != null) layer.setVisibility(View.INVISIBLE);
+        });
+    }
+
+    static void onScreenshotDone(byte[] png, String project) {
         Context c = app;
+        if (main != null) main.post(() -> {
+            capturing = Math.max(0, capturing - 1);
+            if (capturing == 0 && layer != null) layer.setVisibility(View.VISIBLE);
+        });
         if (c == null || !wanted(c) || !allowed(c)) return;
         // The picture itself, when it went back to the computer (screencap -p to its output), made small.
         android.graphics.Bitmap pic = null;
@@ -84,9 +101,10 @@ final class TouchOverlay {
             try {
                 if (layer == null) {
                     layer = new Layer(c);
+                    if (capturing > 0) layer.setVisibility(View.INVISIBLE);
                     c.getSystemService(WindowManager.class).addView(layer, params());
                 }
-                layer.flash(shown);
+                layer.flash(shown, project);
                 shutter();
             } catch (Exception e) {
                 layer = null;
@@ -107,7 +125,7 @@ final class TouchOverlay {
 
     /** The call ended (or the owner switched it off): take the layer away now. Any thread. */
     static void clear() {
-        if (main != null) main.post(TouchOverlay::remove);
+        if (main != null) main.post(() -> { capturing = 0; remove(); });
     }
 
     private static void remove() {
@@ -306,8 +324,12 @@ final class TouchOverlay {
         private android.graphics.Bitmap pic;
         private final Paint picPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
 
-        void flash(android.graphics.Bitmap picture) {
+        private String shotBy;
+        private final Paint tagPaint = new Paint(Paint.ANTI_ALIAS_FLAG), tagText = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        void flash(android.graphics.Bitmap picture, String project) {
             pic = picture;
+            shotBy = project;
             flashAt = SystemClock.uptimeMillis();
             labels.add(new Label(flashAt + SHRINK_MS, "Screenshot taken"));
             postInvalidateOnAnimation();
@@ -411,6 +433,19 @@ final class TouchOverlay {
                     frame.setStrokeWidth(1 * dp);
                     frame.setColor(Color.argb((int) (160 * fade), 40, 40, 40));
                     c.drawRoundRect(r, rad, rad, frame);
+                    if (shotBy != null && k >= 1) {     // under the small picture: who took it, as in the log
+                        boolean unknown = CommandLog.UNKNOWN.equals(shotBy);
+                        String name = unknown ? "unknown" : shotBy;
+                        tagText.setColor(Color.argb((int) (255 * fade), 255, 255, 255));
+                        tagText.setTextSize(13 * getResources().getDisplayMetrics().scaledDensity);
+                        int col = unknown ? 0xFF7A7F87 : CommandLog.color(shotBy);
+                        tagPaint.setColor((col & 0x00FFFFFF) | ((int) (255 * fade) << 24));
+                        float tw2 = tagText.measureText(name), ph = 24 * dp, pw = tw2 + 20 * dp;
+                        RectF chip2 = new RectF(r.left, r.bottom + 8 * dp, r.left + pw, r.bottom + 8 * dp + ph);
+                        c.drawRoundRect(chip2, ph / 2, ph / 2, tagPaint);
+                        c.drawText(name, chip2.left + 10 * dp,
+                                chip2.centerY() - (tagText.ascent() + tagText.descent()) / 2, tagText);
+                    }
                 }
             }
             float y = getHeight() - 140 * dp;

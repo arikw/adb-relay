@@ -98,6 +98,17 @@ final class CommandLog {
         return new ArrayList<>(entries);
     }
 
+    /** Which project the newest entry belongs to (right after a command was logged: the one that ran it). */
+    static synchronized String newestProject() {
+        return entries.isEmpty() ? UNKNOWN : entries.get(0).project;
+    }
+
+    /** A project's color, the same everywhere it is shown (the log's chips, the screenshot note). */
+    static int color(String p) {
+        int[] hues = {0xFF1565C0, 0xFF6A1B9A, 0xFF00838F, 0xFFAD1457, 0xFF4E342E, 0xFF2E7D32, 0xFFEF6C00, 0xFF283593};
+        return hues[(p.hashCode() & 0x7fffffff) % hues.length];
+    }
+
     /** A project announced what it is about to run. */
     static synchronized void announce(String project, String text) {
         Entry e = new Entry();
