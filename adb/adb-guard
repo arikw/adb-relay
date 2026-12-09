@@ -1,0 +1,10 @@
+#!/bin/sh
+# Installed as /usr/local/bin/adb, ahead of the real /usr/bin/adb: a plain `adb` here would talk to (or start) a
+# server on adb's usual port 5037, which has no phones and must not get any. Use `phone <project> ...` instead;
+# scripts that know what they do name the shared server's port (-P 15037, or ANDROID_ADB_SERVER_PORT).
+case " $* " in
+  *" -P "*) exec /usr/bin/adb "$@" ;;
+esac
+[ -n "${ANDROID_ADB_SERVER_PORT:-}" ] && exec /usr/bin/adb "$@"
+echo "adb: use \`phone <project> <adb args>\` (or bin/phone on the computer) to reach a phone" >&2
+exit 2

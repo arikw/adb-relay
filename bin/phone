@@ -1,0 +1,74 @@
+#!/bin/sh
+# phone [--device <serial>] <adb args...>
+# Runs adb against the owner's phone from any project folder under /workspace, through the shared adb server in
+# the adb-relay-adb container. The project's name (the folder under /workspace you run it from) goes with every
+# command, so the phone's adb-relay app shows who asked.
+# - Without --device it always reaches the owner's phone. Another phone only with --device <its serial>; the
+#   command refuses unless the phone answering has that serial.
+# - Files on the computer are copied in and out for you:
+#     phone install -r app/out/app.apk
+#     phone push notes.txt /sdcard/Download/
+#     phone pull /sdcard/Pictures/shot.png ./shot.png
+# Uses podman if it is installed, docker otherwise.
+set -eu
+CT=$(command -v podman >/dev/null 2>&1 && echo podman || echo docker)
+C=adb-relay-adb
+IT=-i; [ -t 0 ] && [ -t 1 ] && IT=-it    # a terminal: an interactive `phone shell` works too
+
+case "$PWD/" in
+  /workspace/?*/*) PROJECT=${PWD#/workspace/}; PROJECT=${PROJECT%%/*} ;;
+  *) echo "phone: run it from your project's folder under /workspace (it names the project from there)" >&2; exit 2 ;;
+esac
+
+DEV=
+if [ "${1:-}" = --device ]; then
+  [ $# -ge 2 ] || { echo "phone: --device needs a serial" >&2; exit 2; }
+  DEV="--device $2"; shift 2
+fi
+[ $# -ge 1 ] || { echo "usage: phone [--device <serial>] <adb args...>" >&2; exit 2; }
+
+# A folder in the container for files this call brings in or takes out; removed at the end.
+TMP=
+cleanup() { [ -z "$TMP" ] || "$CT" exec "$C" rm -rf -- "$TMP" >/dev/null 2>&1 || true; }
+trap cleanup EXIT
+tmpdir() { [ -n "$TMP" ] || TMP=$("$CT" exec "$C" mktemp -d /tmp/phone.XXXXXX); }
+bring_in() {   # a file on the computer -> its path in the container
+  tmpdir
+  "$CT" cp "$1" "$C:$TMP/" >/dev/null
+  printf '%s/%s' "$TMP" "$(basename "$1")"
+}
+
+CMD=$1
+case "$CMD" in
+  install|install-multiple|push)
+    # Every argument that names a file on the computer is copied in (for push: all but the last, the phone path).
+    N=$#; I=0
+    for A in "$@"; do
+      I=$((I + 1)); shift
+      if [ -f "$A" ] && [ "$I" -gt 1 ] && { [ "$CMD" != push ] || [ "$I" -lt "$N" ]; }; then
+        set -- "$@" "$(bring_in "$A")"
+      else
+        set -- "$@" "$A"
+      fi
+    done
+    "$CT" exec $IT "$C" phone "$PROJECT" $DEV "$@"
+    ;;
+  pull)
+    # phone pull [-a] <phone path>... <local path>: pull into the container, then copy out.
+    [ $# -ge 3 ] || { echo "phone: pull <phone path> <local path> (name where to put it)" >&2; exit 2; }
+    for L in "$@"; do :; done              # L = the last argument, the local destination
+    tmpdir
+    N=$#; I=0
+    for A in "$@"; do
+      I=$((I + 1)); shift
+      if [ "$I" -lt "$N" ]; then set -- "$@" "$A"; fi
+    done
+    "$CT" exec $IT "$C" phone "$PROJECT" $DEV "$@" "$TMP/"
+    for F in $("$CT" exec "$C" ls -A "$TMP"); do
+      if [ -d "$L" ]; then "$CT" cp "$C:$TMP/$F" "$L/"; else "$CT" cp "$C:$TMP/$F" "$L"; fi
+    done
+    ;;
+  *)
+    exec "$CT" exec $IT "$C" phone "$PROJECT" $DEV "$@"
+    ;;
+esac

@@ -1,19 +1,40 @@
 #!/bin/sh
-# phone <project> <adb args...>    the first phone (through its relay, 127.0.0.1:5557)
-# phone2 <project> <adb args...>   the second phone (127.0.0.1:5558); the same script, by another name
-# Runs adb against that phone and tells its adb-relay app which project asked, so its "Commands" tab shows it.
-# Examples:
-#   docker exec adb-relay-adb phone my-project shell getprop ro.build.version.release
-#   docker exec adb-relay-adb phone2 my-project install -r /tmp/app.apk
+# phone <project> [--device <serial>] <adb args...>
+# adb aimed at a phone, telling that phone's adb-relay app which project asked (its "Commands" tab shows it).
+# - Without --device: the owner's phone (through its relay, 127.0.0.1:5557).
+# - With --device <serial>: the phone whose serial (getprop ro.serialno) is that, among the phones connected through
+#   a relay; refuses if none is. A second phone is reached only this way, by a caller that knows its serial.
+# On the computer, use bin/phone instead: it fills in <project> from the folder you run it in.
+# Examples (inside the container):
+#   phone my-project shell getprop ro.build.version.release
+#   phone my-project --device ABC123 install -r /tmp/app.apk
 # Before the real command it runs a no-op ": adb-relay project=<name> b64=<command>" on the phone; the
 # command text is base64 so nothing in it can run as part of that no-op.
 set -eu
-case "$(basename "$0")" in
-  phone2) S=127.0.0.1:5558 ;;
-  *) S=127.0.0.1:5557 ;;
+export ANDROID_ADB_SERVER_PORT=15037      # the shared server (see entrypoint.sh); a plain `adb` doesn't use it
+usage() { echo "usage: phone <project> [--device <serial>] <adb args...>  (the project name comes first)" >&2; exit 2; }
+[ $# -ge 2 ] || usage
+case "$1" in
+  -*|shell|install|install-multiple|uninstall|push|pull|logcat|devices|connect|disconnect|reboot|root|unroot|\
+  exec-out|forward|reverse|bugreport|sideload|tcpip|usb|get-serialno|get-state|wait-for-device|pair|emu|backup|restore)
+    echo "phone: \"$1\" is an adb command, not a project name." >&2; usage ;;
 esac
-[ $# -ge 2 ] || { echo "usage: $(basename "$0") <project> <adb args...>" >&2; exit 2; }
 P=$(printf %s "$1" | tr -c 'A-Za-z0-9._-' '_' | cut -c1-64); shift
+S=127.0.0.1:5557
+if [ "${1:-}" = --device ]; then
+  WANT=${2:?phone: --device needs a serial}; shift 2
+  [ $# -ge 1 ] || usage
+  S=
+  # Each relay's phone, by serial. Looked up once per connection (adb's transport id changes on every reconnect).
+  for R in 127.0.0.1:5557 127.0.0.1:5558; do
+    T=$(adb devices -l 2>/dev/null | sed -n "s/^$R[[:space:]]*device .*transport_id:\([0-9]*\).*/\1/p")
+    [ -n "$T" ] || continue
+    C=/tmp/phone-serial-$R-$T
+    [ -s "$C" ] || adb -s "$R" shell getprop ro.serialno 2>/dev/null | tr -d '\r\n' > "$C" || true
+    if [ "$(cat "$C")" = "$WANT" ]; then S=$R; break; fi
+  done
+  [ -n "$S" ] || { echo "phone: no connected phone has the serial $WANT (refusing)" >&2; exit 3; }
+fi
 D=$(printf '%s ' "$@" | cut -c1-500 | base64 | tr -d '\n')
 adb -s $S shell ": adb-relay project=$P b64=$D" >/dev/null 2>&1 || true
 exec adb -s $S "$@"

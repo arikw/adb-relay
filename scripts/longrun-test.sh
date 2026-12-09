@@ -7,7 +7,7 @@
 set -u
 . "$(dirname "$0")/../local.env"
 LOG=$1; DURATION=${2:-14400}; INTERVAL=${3:-300}
-ADB=adb
+ADB="adb -P 15037"   # the shared server (adb/entrypoint.sh)
 CT=$(command -v podman >/dev/null 2>&1 && echo podman || echo docker)   # podman if installed, else docker
 end=$(( $(date +%s) + DURATION ))
 echo "# start $(date '+%F %T'), duration ${DURATION}s, interval ${INTERVAL}s" >> "$LOG"

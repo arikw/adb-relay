@@ -3,7 +3,7 @@
 # can join it to the computer. adb doesn't come up on 5555 by itself at boot, on purpose.
 # Needs: the phone on home Wi-Fi with wireless debugging on, and the adb-relay-adb container running
 # with a key that is paired with the phone (pair: wireless debugging -> "Pair device with pairing code",
-# then `docker exec adb-relay-adb adb pair <phone LAN IP>:<pairing port> <code>`).
+# then `docker exec adb-relay-adb adb -P 15037 pair <phone LAN IP>:<pairing port> <code>`).
 # The first time (or after the app was reinstalled) it also approves the app's adb key, and copies the app's
 # TLS certificate to relay/tls/phone.crt (phone2.crt for the second phone: the one phone that relay lets in)
 # and restarts that relay.
@@ -11,20 +11,20 @@
 # adb then listens on every network the phone is on while it's open (see the README).
 # Uses podman if it is installed, docker otherwise.
 # Usage: scripts/after-reboot.sh <wireless-debugging port>             the first phone
-#        PHONE=2 scripts/after-reboot.sh <wireless-debugging port>     the second phone (relay 7001, `phone2`)
+#        PHONE=2 scripts/after-reboot.sh <wireless-debugging port>     the second phone (relay 7001, 127.0.0.1:5558)
 set -eu
 PORT=${1:?usage: [PHONE=2] after-reboot.sh <wireless-debugging port>}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 . "$ROOT/local.env"          # PHONE_LAN_IP, PHONE2_LAN_IP (not in git; see local.env.example)
 if [ "${PHONE:-1}" = 2 ]; then
   LAN=${PHONE2_LAN_IP:?set PHONE2_LAN_IP in local.env}; CRT_NAME=phone2.crt; RELAY=adb-relay-socat-2
-  VIA=127.0.0.1:5558; WRAP=phone2
+  VIA=127.0.0.1:5558
 else
-  LAN=$PHONE_LAN_IP; CRT_NAME=phone.crt; RELAY=adb-relay-socat; VIA=127.0.0.1:5557; WRAP=phone
+  LAN=$PHONE_LAN_IP; CRT_NAME=phone.crt; RELAY=adb-relay-socat; VIA=127.0.0.1:5557
 fi
 W=$LAN:$PORT
 CT=$(command -v podman >/dev/null 2>&1 && echo podman || echo docker)
-adb() { "$CT" exec adb-relay-adb adb "$@"; }
+adb() { "$CT" exec adb-relay-adb adb -P 15037 "$@"; }   # the shared server (adb/entrypoint.sh)
 PKG=net.wzmn.adbrelay
 
 echo "1. connecting over wireless debugging ($W)"
@@ -94,7 +94,7 @@ echo "6. waiting for the app to call in"
 for i in $(seq 1 12); do
   sleep 5
   adb connect $VIA >/dev/null 2>&1 || true
-  if [ "$("$CT" exec adb-relay-adb $WRAP adb-relay shell echo relay-ok 2>/dev/null)" = relay-ok ]; then
+  if [ "$(adb -s $VIA shell echo relay-ok 2>/dev/null | tr -d '\r')" = relay-ok ]; then
     echo "OK: the phone answers through the relay. Wireless debugging can be turned off."
     exit 0
   fi

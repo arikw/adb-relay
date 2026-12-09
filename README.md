@@ -55,9 +55,12 @@ one real phone, with the owner able to see, at a glance, who ran what.
 - **`relay/` — the relay container** (`adb-relay-socat`). Accepts the phone's call on port 7000 (mutual TLS:
   only the app's key gets in) and hands it to the first adb client on `127.0.0.1:5557`. A new call replaces the
   old one, so a dead call never blocks a reconnect.
-- **`adb/` — the adb server container** (`adb-relay-adb`). The one adb server every tool shares. Its key is
-  made fresh on each start and lives only in memory. `phone <project> <adb args>` is `adb` aimed at the phone
-  that also tells the app which project is asking.
+- **`adb/` — the adb server container** (`adb-relay-adb`). The one adb server every tool shares, on port
+  15037 rather than adb's usual 5037, so a plain `adb` reaches no phone by accident. Its key is made once and
+  kept in a volume, so each phone approves it once. Inside it, `phone <project> <adb args>` is `adb` aimed at
+  the phone that also tells the app which project is asking.
+- **`bin/phone`** — the same from the computer: `phone <adb args>` run from a project's folder names the
+  project by itself, and copies files in and out for `install`, `push` and `pull`.
 - **`scripts/`** — opening adb after a phone reboot, and a long-running check.
 
 ## Security model
@@ -147,14 +150,17 @@ On the computer first, then the app walks you through the phone's side.
 
        adb/build.sh
        docker run -d --name adb-relay-adb --network host --restart=unless-stopped \
-         --tmpfs /root/.android:rw,size=1m,mode=0700 localhost/adb-relay-adb
+         -v adb-relay-key:/root/.android localhost/adb-relay-adb
+
+   Its adb key stays in the `adb-relay-key` volume. For a key that lives only in memory (a new one, to approve
+   again, on every start) use `--tmpfs /root/.android:rw,size=1m,mode=0700` instead.
 
 4. **Your addresses** for the scripts: `cp local.env.example local.env` and fill it in.
 5. **Install the app** (above) and follow its setup steps. In short:
    - allow notifications and background use, and enter the computer's address (as the phone reaches it over
      the VPN) and port 7000;
    - at home, turn on Wireless debugging; the first time pair the adb server with it
-     (`docker exec adb-relay-adb adb pair <address>:<pairing port> <code>`), then run
+     (`docker exec adb-relay-adb adb -P 15037 pair <address>:<pairing port> <code>`), then run
      `scripts/after-reboot.sh <wireless-debugging port>`. The first time, it also approves the app's adb key,
      copies the app's certificate to `relay/tls/phone.crt` and restarts the relay;
    - trust the computer: compare the fingerprint the app shows with the one from step 1;
@@ -172,12 +178,17 @@ signed with a local development key. Releases: `scripts/release.sh <version>`.
 
 ## Daily use
 
-    docker exec adb-relay-adb phone my-project shell getprop ro.build.version.release
-    docker cp app.apk adb-relay-adb:/tmp/ && docker exec adb-relay-adb phone my-project install -r /tmp/app.apk
+From a project's folder (the project's name is the folder's):
+
+    /path/to/adb-relay/bin/phone shell getprop ro.build.version.release
+    /path/to/adb-relay/bin/phone install -r app/out/app.apk
+
+Or inside the container, naming the project: `docker exec adb-relay-adb phone my-project shell ...`.
 
 - **A new computer key** (after the adb container or the computer restarts): the app pops up
   "A new computer asks for adb access". Compare its fingerprint with
-  `docker logs adb-relay-adb | grep fingerprint` and tap "Approve this computer". Works from anywhere.
+  `docker exec adb-relay-adb cat /root/.android/fingerprint` and tap "Approve this computer". Works from
+  anywhere. With the key kept in its volume this happens once per phone.
 - **After a phone reboot**, adb stays closed on purpose. At home, turn on Wireless debugging and run
   `scripts/after-reboot.sh <wireless-debugging port>`: it puts the firewall rules back, opens adb on 5555, and
   waits for the app to call in.
@@ -191,6 +202,18 @@ signed with a local development key. Releases: `scripts/release.sh <version>`.
 - One adb connection at a time goes through the relay; share the one adb server rather than starting others.
 - If the computer is reached through a port forward that keeps connections open (VS Code, for example), a dead
   call can look alive; the relay handles it by letting each new call replace the previous one.
+- **A second phone** gets its own relay: the same app, set to port 7001, and a second relay container that lets
+  in only its certificate (`relay/tls/phone2.crt`) and hands it to `127.0.0.1:5558`:
+
+      docker run -d --name adb-relay-socat-2 --restart=unless-stopped \
+        -p 7001:7000 -p 127.0.0.1:5558:5557 \
+        -v "$PWD/relay:/relay:ro,Z" --entrypoint socat docker.io/alpine/socat:latest \
+        -d -d -lh OPENSSL-LISTEN:7000,reuseaddr,fork,cert=/relay/tls/relay.pem,cafile=/relay/tls/phone2.crt,verify=1,min-version=TLS1.3 \
+        EXEC:/relay/call.sh
+
+  After its reboots: `PHONE=2 scripts/after-reboot.sh <port>` (with `PHONE2_LAN_IP` in `local.env`). `phone`
+  never reaches it by default: only `phone --device <its serial> ...`, and only if the phone answering has that
+  serial (`getprop ro.serialno`).
 - `scripts/longrun-test.sh` checks the line every few minutes (Doze state, screen, route) and logs to
   `test-logs/` (ignored by git).
 
@@ -199,7 +222,8 @@ signed with a local development key. Releases: `scripts/release.sh <version>`.
     app/        Android app (AndroidManifest.xml, src/, res/, build.sh)
     build-env/  the pinned build environment (Containerfile, install.sh, make-image.sh)
     relay/      socat relay: call.sh (TLS keys in relay/tls/, not in git)
-    adb/        adb server image: entrypoint.sh, the phone wrapper, build.sh
+    adb/        adb server image: entrypoint.sh, the phone wrapper, the adb guard, build.sh
+    bin/        phone: the same wrapper, run from the computer
     scripts/    after-reboot.sh, longrun-test.sh, release.sh
     docs/       social preview image, screenshots
 
