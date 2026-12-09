@@ -62,6 +62,26 @@ final class TouchOverlay {
         });
     }
 
+    /**
+     * A screenshot command finished (its stream closed, so the picture is already taken and the flash can't end up
+     * in it): a short white flash, then a note. Any thread.
+     */
+    static void onScreenshotDone() {
+        Context c = app;
+        if (c == null || !wanted(c) || !allowed(c)) return;
+        main.post(() -> {
+            try {
+                if (layer == null) {
+                    layer = new Layer(c);
+                    c.getSystemService(WindowManager.class).addView(layer, params());
+                }
+                layer.flash();
+            } catch (Exception e) {
+                layer = null;
+            }
+        });
+    }
+
     /** The call ended (or the owner switched it off): take the layer away now. Any thread. */
     static void clear() {
         if (main != null) main.post(TouchOverlay::remove);
@@ -236,6 +256,9 @@ final class TouchOverlay {
         private final List<Label> labels = new ArrayList<>();
         private final List<Pending> pending = new ArrayList<>();   // motionevents wait for their time
         private Spot live;
+        private long flashAt = -1;
+        private final Paint white = new Paint();
+        private static final long FLASH_MS = 350;
         private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), ring = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint chip = new Paint(Paint.ANTI_ALIAS_FLAG), words = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final float radius, dp;
@@ -252,6 +275,12 @@ final class TouchOverlay {
             chip.setColor(Color.argb(220, 32, 33, 36));
             words.setColor(Color.WHITE);
             words.setTextSize(14 * c.getResources().getDisplayMetrics().scaledDensity);
+        }
+
+        void flash() {
+            flashAt = SystemClock.uptimeMillis();
+            labels.add(new Label(flashAt + FLASH_MS / 2, "Screenshot taken"));
+            postInvalidateOnAnimation();
         }
 
         void add(List<Event> evs) {
@@ -315,6 +344,15 @@ final class TouchOverlay {
             }
 
             c.translate(loc[0], loc[1]);
+            if (flashAt >= 0) {
+                float k = (now - flashAt) / (float) FLASH_MS;
+                if (k >= 1) flashAt = -1;
+                else {
+                    busy = true;
+                    white.setColor(Color.argb((int) (255 * (1 - k) * (1 - k)), 255, 255, 255));   // bright, then fades
+                    c.drawRect(0, 0, getWidth(), getHeight(), white);
+                }
+            }
             float y = getHeight() - 140 * dp;
             for (Iterator<Label> it = labels.iterator(); it.hasNext(); ) {
                 Label l = it.next();

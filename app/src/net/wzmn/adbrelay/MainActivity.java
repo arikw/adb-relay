@@ -843,8 +843,9 @@ public class MainActivity extends Activity {
         boolean allowed = TouchOverlay.allowed(this), on = allowed && TouchOverlay.wanted(this);
         tapsDetail.setText(!allowed
                 ? "Grey circles on the screen where the computer taps and swipes, and a short note for the keys it "
-                  + "presses, like Android's \"Show taps\" (which shows only fingers). Needs \"Display over other apps\"."
-                : on ? "On: grey circles show where the computer taps and swipes, and a short note for keys and typing."
+                  + "presses, and a flash when it takes a screenshot, like Android's \"Show taps\" (which shows only fingers). Needs \"Display over other apps\"."
+                : on ? "On: grey circles show where the computer taps and swipes, a short note for keys and typing, and "
+                       + "a flash when it takes a screenshot (after it, so the flash isn't in the picture)."
                        + " Nothing stays on the screen in between, or after the computer disconnects."
                      : "Off.");
         tapsButton.setText(!allowed ? "Allow \"Display over other apps\"" : on ? "Turn off" : "Turn on");

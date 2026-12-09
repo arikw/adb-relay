@@ -29,6 +29,8 @@ final class AdbSniffer {
     private int hdrPos, payloadLeft, cmd, arg0;
     private final ByteArrayOutputStream payload = new ByteArrayOutputStream();
     private final Set<Integer> syncStreams = new HashSet<>();
+    /** Streams running a screenshot (screencap): when one closes, the picture is taken. */
+    private final Set<Integer> shotStreams = new HashSet<>();
     /** true: computer to phone (logs commands); false: phone to computer (only marks use). */
     private final boolean fromComputer;
 
@@ -80,6 +82,7 @@ final class AdbSniffer {
                 syncStreams.add(arg0);
                 return;
             }
+            if (service.contains("screencap")) shotStreams.add(arg0);
             logService(service);
         } else if (cmd == A_WRTE && syncStreams.contains(arg0) && p.length >= 8) {
             String id = new String(p, 0, 4, StandardCharsets.US_ASCII);
@@ -94,6 +97,7 @@ final class AdbSniffer {
             }
         } else if (cmd == A_CLSE) {
             syncStreams.remove(arg0);
+            if (shotStreams.remove(arg0)) TouchOverlay.onScreenshotDone();
         }
     }
 
