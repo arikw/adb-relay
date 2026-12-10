@@ -66,7 +66,7 @@ final class TouchOverlay {
     /**
      * A screenshot command finished (its stream closed, so the picture is already taken and the flash can't end up
      * in it): like the phone's own screenshot, a white flash, the shutter sound, and the screen shrinking into a
-     * corner, then a note. Any thread.
+     * corner (no note: the picture says it). Any thread.
      */
     /** Screenshots running now: while any is, the layer is hidden, so nothing of ours ends up in the picture. */
     private static int capturing;
@@ -273,7 +273,8 @@ final class TouchOverlay {
 
     // ---------------- the layer ----------------
 
-    private static final long FADE_MS = 250, LABEL_MS = 1500, LIVE_MAX_MS = 15_000;
+    // A circle stays LINGER_MS after the finger lifts (so it can be seen), then fades over FADE_MS.
+    private static final long LINGER_MS = 700, FADE_MS = 400, LABEL_MS = 1500, LIVE_MAX_MS = 15_000;
 
     private static final class Spot {
         final long start, hold, move;   // ends at start + hold + move, unless live
@@ -337,7 +338,6 @@ final class TouchOverlay {
             pic = picture;
             shotBy = project;
             flashAt = SystemClock.uptimeMillis();
-            labels.add(new Label(flashAt + SHRINK_MS, "Screenshot taken"));
             postInvalidateOnAnimation();
         }
 
@@ -379,7 +379,7 @@ final class TouchOverlay {
                 Spot s = it.next();
                 if (s.live && now - s.start > LIVE_MAX_MS) { s.live = false; s.end = now; if (s == live) live = null; }
                 if (s.start > now) { busy = true; continue; }
-                if (!s.live && now > s.end + FADE_MS) { it.remove(); continue; }
+                if (!s.live && now > s.end + LINGER_MS + FADE_MS) { it.remove(); continue; }
                 busy = true;
                 float x, y;
                 if (s.motion) {
@@ -391,7 +391,8 @@ final class TouchOverlay {
                     x = s.x1 + (s.x2 - s.x1) * k;
                     y = s.y1 + (s.y2 - s.y1) * k;
                 }
-                float a = s.live || now <= s.end ? 1f : 1f - (now - s.end) / (float) FADE_MS;
+                float a = s.live || now <= s.end + LINGER_MS ? 1f
+                        : 1f - (now - s.end - LINGER_MS) / (float) FADE_MS;
                 int fa = fill.getAlpha(), ra = ring.getAlpha();
                 fill.setAlpha((int) (fa * a));
                 ring.setAlpha((int) (ra * a));
