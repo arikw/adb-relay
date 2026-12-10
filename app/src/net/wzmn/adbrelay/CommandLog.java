@@ -138,7 +138,11 @@ final class CommandLog {
         if (last != null && last.open && now - last.time < ATTACH_MS) {
             boolean shellAnnounced = last.text.startsWith("shell");
             if (shellAnnounced) {
-                if (norm(text).equals(norm(last.text))) {
+                String said = norm(last.text), ran = norm(text);
+                // The computer announces at most 500 characters of a command: a longer one matches by its start.
+                boolean cut = last.text.length() >= 480 && ran.startsWith(said);
+                if (ran.equals(said) || cut) {
+                    if (cut) last.text = "shell " + text.replaceFirst("^shell:\\s*", "");   // the whole command
                     last.open = false;          // matched: the header already shows it
                     version++;
                     return;
