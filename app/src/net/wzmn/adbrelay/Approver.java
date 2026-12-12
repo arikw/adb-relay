@@ -34,7 +34,7 @@ final class Approver {
             if (parts.length == 0 || parts[0].isEmpty()) { clear(); return false; }
             String key = parts[0];
             String name = parts.length > 1 ? parts[1].replaceAll("[^A-Za-z0-9@._-]", "") : "computer";
-            if (!key.matches("[A-Za-z0-9+/=]+") || trusted.contains(key)) { clear(); return false; }
+            if (!key.matches("[A-Za-z0-9+/=]+") || trusted.contains(key) || ignored(c, key)) { clear(); return false; }
             boolean isNew = !key.equals(pendingKey);
             pendingKey = key;
             pendingName = name;
@@ -75,6 +75,25 @@ final class Approver {
 
     static void clear() {
         pendingKey = pendingName = pendingFp = null;
+    }
+
+    /** The owner chose not to approve this computer: don't ask about it again (it stays unapproved). */
+    static void ignore(Context c) {
+        String k = pendingKey;
+        if (k == null) return;
+        java.util.Set<String> s = new java.util.HashSet<>(
+                RelayService.prefs(c).getStringSet(PREF_IGNORED, java.util.Collections.emptySet()));
+        s.add(fingerprint(k));
+        RelayService.prefs(c).edit().putStringSet(PREF_IGNORED, s).apply();
+        CommandLog.init(c);
+        CommandLog.announce(CommandLog.APP, "Ignored a computer asking for access (" + pendingName + ", " + pendingFp + ")");
+        clear();
+    }
+
+    private static final String PREF_IGNORED = "ignored_keys";
+
+    private static boolean ignored(Context c, String key) {
+        return RelayService.prefs(c).getStringSet(PREF_IGNORED, java.util.Collections.emptySet()).contains(fingerprint(key));
     }
 
     /** As the system dialog and `podman logs adb-relay-adb` show it: MD5 of the key, AA:BB:... */

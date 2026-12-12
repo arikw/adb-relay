@@ -205,6 +205,9 @@ public class MainActivity extends Activity {
         askApprove = filledButton("Approve this computer");
         askApprove.setOnClickListener(v -> runAsk(true));
         ask.addView(askApprove);
+        Button askIgnore = textButton("Ignore it (don't approve)");
+        askIgnore.setOnClickListener(v -> { Approver.ignore(getApplicationContext()); refresh(); });
+        ask.addView(askIgnore);
         askCard = ask;
         page.addView(ask);
         dailyCards.add(ask);
