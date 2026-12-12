@@ -92,30 +92,44 @@ final class TouchOverlay {
     }
 
     /**
-     * A screenshot command finished (for one saved to a file: once the computer pulled it, or gave up waiting).
-     * png: the picture as it went to the computer, if it did.
+     * The screenshot was just taken (its first bytes are on their way to the computer, or it was saved to a file):
+     * the flash and the shutter sound now, at that moment. The small picture follows when it has arrived. Any thread.
      */
-    static void onScreenshotDone(byte[] png, String project) {
+    static void onScreenshotTaken(String project) {
         Context c = app;
-        if (main != null) main.post(() -> {
+        if (main == null) return;
+        main.post(() -> {
             capturing = Math.max(0, capturing - 1);
             if (capturing == 0 && layer != null) layer.setVisibility(View.VISIBLE);
+            if (c == null || !wanted(c) || !allowed(c) || !ensureLayer(c)) return;
+            layer.flashNow();
+            shutter();
         });
-        if (c == null || !wanted(c) || !allowed(c)) return;
+    }
+
+    /**
+     * The picture reached the computer (or never will: png null): the screen shrinks into the corner, with the
+     * picture in it when there is one, and the name of who took it. Any thread.
+     */
+    static void onScreenshotPicture(byte[] png, String project) {
+        Context c = app;
+        if (main == null || c == null || !wanted(c) || !allowed(c)) return;
         android.graphics.Bitmap shown = decode(png);   // the picture itself, made small
-        main.post(() -> {
-            try {
-                if (layer == null) {
-                    layer = new Layer(c);
-                    if (capturing > 0) layer.setVisibility(View.INVISIBLE);
-                    c.getSystemService(WindowManager.class).addView(layer, params());
-                }
-                layer.flash(shown, project);
-                shutter();
-            } catch (Exception e) {
-                layer = null;
+        main.post(() -> { if (ensureLayer(c)) layer.showShot(shown, project); });
+    }
+
+    private static boolean ensureLayer(Context c) {
+        try {
+            if (layer == null) {
+                layer = new Layer(c);
+                if (capturing > 0) layer.setVisibility(View.INVISIBLE);
+                c.getSystemService(WindowManager.class).addView(layer, params());
             }
-        });
+            return true;
+        } catch (Exception e) {
+            layer = null;
+            return false;
+        }
     }
 
     private static android.media.MediaActionSound sound;
@@ -334,10 +348,17 @@ final class TouchOverlay {
         private String shotBy;
         private final Paint tagPaint = new Paint(Paint.ANTI_ALIAS_FLAG), tagText = new Paint(Paint.ANTI_ALIAS_FLAG);
 
-        void flash(android.graphics.Bitmap picture, String project) {
+        private long shotAt = -1;        // when the screen started shrinking into the corner
+
+        void flashNow() {
+            flashAt = SystemClock.uptimeMillis();
+            postInvalidateOnAnimation();
+        }
+
+        void showShot(android.graphics.Bitmap picture, String project) {
             pic = picture;
             shotBy = project;
-            flashAt = SystemClock.uptimeMillis();
+            shotAt = SystemClock.uptimeMillis();
             postInvalidateOnAnimation();
         }
 
@@ -403,17 +424,22 @@ final class TouchOverlay {
             }
 
             c.translate(loc[0], loc[1]);
-            if (flashAt >= 0) {
-                long t = now - flashAt;
-                if (t >= SHOT_MS) { flashAt = -1; pic = null; }
+            if (flashAt >= 0) {             // the flash: up fast, then down
+                long tf = now - flashAt;
+                if (tf >= FLASH_MS) flashAt = -1;
+                else {
+                    busy = true;
+                    float a = tf < UP ? tf / (float) UP : 1f - (tf - UP) / (float) (FLASH_MS - UP);
+                    white.setColor(Color.argb((int) (255 * a), 255, 255, 255));
+                    c.drawRect(0, 0, getWidth(), getHeight(), white);
+                }
+            }
+            if (shotAt >= 0) {
+                long t = now - shotAt;
+                if (t >= SHOT_MS) { shotAt = -1; pic = null; }
                 else {
                     busy = true;
                     float W = getWidth(), H = getHeight();
-                    if (t < FLASH_MS) {     // the flash: up fast, then down
-                        float a = t < UP ? t / (float) UP : 1f - (t - UP) / (float) (FLASH_MS - UP);
-                        white.setColor(Color.argb((int) (255 * a), 255, 255, 255));
-                        c.drawRect(0, 0, W, H, white);
-                    }
                     // the screen's outline shrinking into the corner, eased out
                     float k = Math.min(1f, t / (float) SHRINK_MS);
                     k = 1f - (1f - k) * (1f - k) * (1f - k);
