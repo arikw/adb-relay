@@ -113,8 +113,9 @@ final class TouchOverlay {
      */
     static void onScreenshotPicture(byte[] png, String project) {
         Context c = app;
-        if (main == null || c == null || !wanted(c) || !allowed(c)) return;
         android.graphics.Bitmap shown = decode(png);   // the picture itself, made small
+        CommandLog.screenshot(project, shown);         // in the Commands tab, whether or not it's shown on screen
+        if (main == null || c == null || !wanted(c) || !allowed(c)) return;
         main.post(() -> { if (ensureLayer(c)) layer.showShot(shown, project); });
     }
 

@@ -33,6 +33,8 @@ final class CommandLog {
         final List<String> details = new ArrayList<>();
         /** Still taking the services that carry out this announcement (not saved: only matters for seconds). */
         boolean open;
+        /** A screenshot: the file name of a small copy of what was on the screen (in shotsDir), or null. */
+        String shot;
 
         /** Ran as root: the command or one of its parts goes through `su`. */
         boolean isRoot() {
@@ -45,6 +47,9 @@ final class CommandLog {
     private static final List<Entry> entries = new ArrayList<>();   // newest first
     private static boolean loaded;
     private static File file;
+    /** Small copies of the screenshots the computer took, one per screenshot entry; deleted with the entry. */
+    private static File shotsDir;
+    static final String SHOT_TEXT = "Screenshot taken";
     /** Told when someone starts working on the phone (see started()). */
     interface Listener { void started(String project, String text); }
     static volatile Listener listener;
@@ -73,6 +78,7 @@ final class CommandLog {
         if (loaded) return;
         loaded = true;
         file = new File(c.createDeviceProtectedStorageContext().getFilesDir(), "commands.log");
+        shotsDir = new File(file.getParentFile(), "shots");
         try {
             if (!file.exists()) return;
             Entry cur = null;
@@ -87,9 +93,16 @@ final class CommandLog {
                     entries.add(0, cur);
                 } else if (line.startsWith("D\t") && cur != null) {
                     cur.details.add(unescape(line.substring(2)));
+                } else if (line.startsWith("S\t") && cur != null) {
+                    cur.shot = line.substring(2);
                 }
             }
             while (entries.size() > MAX) entries.remove(entries.size() - 1);
+            // pictures no entry points to any more (the log was cut while they were being written, say)
+            java.util.Set<String> kept = new java.util.HashSet<>();
+            for (Entry e : entries) if (e.shot != null) kept.add(e.shot);
+            File[] all = shotsDir.listFiles();
+            if (all != null) for (File f : all) if (!kept.contains(f.getName())) f.delete();
         } catch (Exception ignored) { }
         version++;
     }
@@ -107,6 +120,47 @@ final class CommandLog {
     static int color(String p) {
         int[] hues = {0xFF1565C0, 0xFF6A1B9A, 0xFF00838F, 0xFFAD1457, 0xFF4E342E, 0xFF2E7D32, 0xFFEF6C00, 0xFF283593};
         return hues[(p.hashCode() & 0x7fffffff) % hues.length];
+    }
+
+    /**
+     * The computer took a screenshot: an entry for the project that took it, with a small copy of what was on the
+     * screen (pic null: the picture didn't pass through here, e.g. saved to a file and never pulled). Kept like
+     * the rest of the log, on the phone only, and deleted with its entry. Off the main thread (writes a file).
+     */
+    static void screenshot(String project, android.graphics.Bitmap pic) {
+        String name = null;
+        if (pic != null && shotsDir != null) {
+            name = System.currentTimeMillis() + ".jpg";
+            try {
+                shotsDir.mkdirs();
+                int w = Math.min(360, pic.getWidth());
+                android.graphics.Bitmap small = android.graphics.Bitmap.createScaledBitmap(pic, w,
+                        Math.max(1, pic.getHeight() * w / pic.getWidth()), true);
+                try (FileOutputStream out = new FileOutputStream(new File(shotsDir, name))) {
+                    small.compress(android.graphics.Bitmap.CompressFormat.JPEG, 75, out);
+                }
+            } catch (Exception e) {
+                name = null;
+            }
+        }
+        synchronized (CommandLog.class) {
+            Entry e = new Entry();
+            e.time = System.currentTimeMillis();
+            e.project = project == null ? UNKNOWN : project;
+            e.text = pic != null ? SHOT_TEXT : SHOT_TEXT + " (the picture didn't pass through the app)";
+            e.shot = name;
+            entries.add(0, e);
+            trimAndSave();
+        }
+    }
+
+    static File shotFile(Entry e) {
+        return e.shot == null || shotsDir == null ? null : new File(shotsDir, e.shot);
+    }
+
+    private static void dropShot(Entry e) {
+        File f = shotFile(e);
+        if (f != null) f.delete();
     }
 
     /** A project announced what it is about to run. */
@@ -172,6 +226,7 @@ final class CommandLog {
     }
 
     static synchronized void clear() {
+        for (Entry e : entries) dropShot(e);
         entries.clear();
         trimAndSave();
     }
@@ -185,7 +240,7 @@ final class CommandLog {
      * burst of commands never slows the relay (which calls this from its copying thread).
      */
     private static void trimAndSave() {
-        while (entries.size() > MAX) entries.remove(entries.size() - 1);
+        while (entries.size() > MAX) dropShot(entries.remove(entries.size() - 1));
         version++;
         if (file == null || saveQueued) return;
         saveQueued = true;
@@ -202,6 +257,7 @@ final class CommandLog {
                 sb.append("E\t").append(e.time).append('\t').append(escape(e.project)).append('\t')
                   .append(escape(e.text)).append('\n');
                 for (String d : e.details) sb.append("D\t").append(escape(d)).append('\n');
+                if (e.shot != null) sb.append("S\t").append(e.shot).append('\n');
             }
             text = sb.toString();
         }

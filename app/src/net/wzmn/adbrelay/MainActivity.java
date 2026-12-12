@@ -722,7 +722,9 @@ public class MainActivity extends Activity {
         @Override public Object getItem(int i) { return items.get(i); }
         @Override public long getItemId(int i) { return i; }
 
-        final class Holder { TextView chip, root, when, cmd, det, more; }
+        final class Holder { TextView chip, root, when, cmd, det, more; android.widget.ImageView shot; }
+        /** Small screenshot copies already read from disk, by file name. */
+        final android.util.LruCache<String, android.graphics.Bitmap> shots = new android.util.LruCache<>(12);
         /** Entries opened in full (by a tap), keyed by time and text. */
         final java.util.Set<String> expanded = new java.util.HashSet<>();
 
@@ -756,6 +758,12 @@ public class MainActivity extends Activity {
                 h.cmd.setMaxLines(8);
                 h.cmd.setEllipsize(android.text.TextUtils.TruncateAt.END);
                 c.addView(h.cmd);
+                h.shot = new android.widget.ImageView(MainActivity.this);
+                h.shot.setAdjustViewBounds(true);
+                h.shot.setScaleType(android.widget.ImageView.ScaleType.FIT_START);
+                LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-2, 260 * dp);
+                sl.topMargin = 8 * dp;
+                c.addView(h.shot, sl);
                 h.det = text("", 12, cText2, false);
                 h.det.setTypeface(Typeface.MONOSPACE);
                 h.det.setTextDirection(View.TEXT_DIRECTION_LTR);
@@ -808,6 +816,17 @@ public class MainActivity extends Activity {
             }
             h.cmd.setTypeface(app ? Typeface.DEFAULT : Typeface.MONOSPACE);
             h.cmd.setTextDirection(app ? View.TEXT_DIRECTION_FIRST_STRONG : View.TEXT_DIRECTION_LTR);
+            java.io.File sf = CommandLog.shotFile(e);
+            android.graphics.Bitmap bm = null;
+            if (sf != null) {
+                bm = shots.get(e.shot);
+                if (bm == null && sf.exists()) {
+                    bm = android.graphics.BitmapFactory.decodeFile(sf.getPath());
+                    if (bm != null) shots.put(e.shot, bm);
+                }
+            }
+            h.shot.setImageBitmap(bm);
+            h.shot.setVisibility(bm != null ? View.VISIBLE : View.GONE);
             if (e.details.isEmpty()) {
                 h.det.setVisibility(View.GONE);
             } else {
