@@ -520,7 +520,7 @@ public class RelayService extends Service {
         if (err == null) adbOpeningUntil = System.currentTimeMillis() + 30_000;
     }
 
-    private static boolean adbListening() {
+    static boolean adbListening() {
         try (Socket s = new Socket()) {
             s.connect(new InetSocketAddress("127.0.0.1", ADB_PORT), 2_000);
             return adbUp = true;
