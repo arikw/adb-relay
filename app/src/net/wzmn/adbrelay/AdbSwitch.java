@@ -12,6 +12,10 @@ import android.util.Log;
  * this app through its own adb connection.
  */
 final class AdbSwitch {
+    /** What the owner (or the idle timer) last chose: on or off. Survives a reboot; where the switch itself can't
+     *  be read (Android 17), this is what says adb should come back after one. */
+    static final String PREF_WANTED = "adb_wanted";
+
     static boolean canControl(Context c) {
         return c.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED;
     }
@@ -29,11 +33,18 @@ final class AdbSwitch {
     static boolean set(Context c, boolean on, String why) {
         if (!canControl(c)) return false;
         try {
+            if (!on && !"1".equals(Settings.Global.getString(c.getContentResolver(), Settings.Global.ADB_ENABLED))) {
+                // The switch already reads off (or can't be read) while adbd runs: it was started directly (after
+                // a reboot, by after-reboot.sh or the root service). Writing 0 again changes nothing and Android
+                // stops nothing, so switch it on and off: the change to off is what stops adbd.
+                Settings.Global.putInt(c.getContentResolver(), Settings.Global.ADB_ENABLED, 1);
+                try { Thread.sleep(500); } catch (InterruptedException ignored) { }
+            }
             Settings.Global.putInt(c.getContentResolver(), Settings.Global.ADB_ENABLED, on ? 1 : 0);
             Log.i(RelayService.TAG, "adb switched " + (on ? "on" : "off") + ": " + why);
             CommandLog.init(c);
             CommandLog.announce(CommandLog.APP, (on ? "adb opened" : "adb closed") + " (" + why + ")");
-            RelayService.prefs(c).edit().putString("last_switch",
+            RelayService.prefs(c).edit().putBoolean(PREF_WANTED, on).putString("last_switch",
                     (on ? "opened" : "closed") + " " + new java.text.SimpleDateFormat("dd/MM HH:mm").format(new java.util.Date())
                             + " (" + why + ")").apply();
             return true;

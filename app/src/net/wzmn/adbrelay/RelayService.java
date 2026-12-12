@@ -508,7 +508,8 @@ public class RelayService extends Service {
      */
     private void openByItself() {
         Extras.AdbOpener rs = Extras.adbOpener(this);
-        if (rs == null || !rs.present() || !AdbSwitch.isOn(this)) return;
+        if (rs == null || !rs.present()) return;
+        if (!AdbSwitch.isOn(this) && !prefs(this).getBoolean(AdbSwitch.PREF_WANTED, false)) return;
         long now = System.currentTimeMillis();
         if (now - rootOpenTriedAt < 120_000) return;
         rootOpenTriedAt = now;
@@ -568,10 +569,26 @@ public class RelayService extends Service {
     }
 
     /** Closes adb after the owner's chosen time with no traffic (only if it is open and we may switch it). */
+    private long idleCloseAt;
+    private int idleCloseTries;
+
+    /**
+     * Closes adb after the owner's idle time. One try a minute at most, and at most 3 tries while adb stays up
+     * (then one line in the log saying it didn't close), so a close that doesn't take can't flood the log.
+     */
     private void closeIfIdle() {
         int min = idleMinutes(this);
-        if (min <= 0 || !adbWasListening) return;
-        if (System.currentTimeMillis() - lastUseAt < min * 60_000L) return;
+        if (min <= 0 || !adbWasListening) { idleCloseTries = 0; return; }
+        long now = System.currentTimeMillis();
+        if (now - lastUseAt < min * 60_000L || now - idleCloseAt < 60_000) return;
+        if (idleCloseTries >= 3) return;
+        idleCloseAt = now;
+        idleCloseTries++;
+        if (idleCloseTries == 3) {
+            CommandLog.init(this);
+            CommandLog.announce(CommandLog.APP, "adb didn't close after " + min + " min unused (tried 3 times)");
+            return;
+        }
         if (AdbSwitch.isOn(this) && AdbSwitch.set(this, false, "unused for " + min + " min")) {
             closeQuietly(pcSocket);
             closeQuietly(adbSocket);
