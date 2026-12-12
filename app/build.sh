@@ -10,6 +10,9 @@
 # Output: out/adb-relay-unsigned.apk, and out/adb-relay.apk signed with a local development key
 # (.signing/, made on first use, not in git). Releases are signed separately: scripts/release.sh.
 # VERSION_NAME / VERSION_CODE override the version (release.sh sets them).
+#
+# PRIVATE=1: the owner's private build, with additions from app/private/ (not in git; private/build.sh says what
+# they add). Releases are built without it: none of that is in them.
 set -eu
 SDK=${ANDROID_HOME:-/opt/android-sdk}
 BT=$SDK/build-tools/35.0.0
@@ -20,12 +23,18 @@ export TZ=UTC LC_ALL=C
 rm -rf out && mkdir -p out/gen out/classes out/dex
 
 "$BT/aapt2" compile --dir res -o out/res.zip
-"$BT/aapt2" link -I "$JAR" --manifest AndroidManifest.xml \
+MANIFEST=AndroidManifest.xml
+SRC="src out/gen"
+if [ "${PRIVATE:-}" = 1 ]; then
+  [ -f private/build.sh ] || { echo "PRIVATE=1 needs app/private/ (not in git)"; exit 1; }
+  . ./private/build.sh      # may change MANIFEST and add to SRC
+fi
+"$BT/aapt2" link -I "$JAR" --manifest $MANIFEST \
   --min-sdk-version 31 --target-sdk-version 35 --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" \
   --java out/gen -o out/unsigned.apk out/res.zip
 
 javac -nowarn -source 11 -target 11 -encoding UTF-8 -classpath "$JAR" -d out/classes \
-  $(find src out/gen -name '*.java' | sort) 2>&1 | grep -v 'bootstrap classpath' || true
+  $(find $SRC -name '*.java' | sort) 2>&1 | grep -v 'bootstrap classpath' || true
 [ -n "$(find out/classes -name '*.class')" ] || { echo "javac failed"; exit 1; }
 
 "$BT/d8" --release --lib "$JAR" --min-api 31 --output out/dex $(find out/classes -name '*.class' | sort)

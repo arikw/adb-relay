@@ -280,6 +280,7 @@ public class RelayService extends Service {
             if (!adbListening()) {              // local check only, no radio
                 state = State.ADB_CLOSED;
                 adbWasListening = false;
+                openByItself();
                 // Just switched on: adbd takes a moment to listen, so look again soon (not in 10 s).
                 waitFor(System.currentTimeMillis() < adbOpeningUntil ? 1_000 : RETRY_MS * 2);
                 continue;
@@ -497,6 +498,27 @@ public class RelayService extends Service {
     }
 
     /** True if adbd accepts connections on 127.0.0.1:ADB_PORT (i.e. the after-reboot script has run). */
+    private long rootOpenTriedAt;
+
+    /**
+     * The owner's private build, on a phone where it can open adb by itself: adb is switched on (left on before a
+     * reboot, or "Open adb" just now) but doesn't listen on 5555 (after a reboot nothing does), so open it inside
+     * the phone, guard rules first. What the computer's after-reboot.sh does, without the computer. At most every
+     * 2 minutes.
+     */
+    private void openByItself() {
+        Extras.AdbOpener rs = Extras.adbOpener(this);
+        if (rs == null || !rs.present() || !AdbSwitch.isOn(this)) return;
+        long now = System.currentTimeMillis();
+        if (now - rootOpenTriedAt < 120_000) return;
+        rootOpenTriedAt = now;
+        String err = rs.openAdb();
+        CommandLog.init(this);
+        CommandLog.announce(CommandLog.APP, err == null ? "adb opened inside the phone (" + rs.title() + ")"
+                : "couldn't open adb (" + rs.title() + "): " + err);
+        if (err == null) adbOpeningUntil = System.currentTimeMillis() + 30_000;
+    }
+
     private static boolean adbListening() {
         try (Socket s = new Socket()) {
             s.connect(new InetSocketAddress("127.0.0.1", ADB_PORT), 2_000);

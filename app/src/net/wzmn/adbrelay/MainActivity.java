@@ -311,6 +311,16 @@ public class MainActivity extends Activity {
         taps.addView(tapsButton);
         settingsCol.addView(taps);
 
+        Extras.AdbOpener rs = Extras.adbOpener(this);
+        if (rs != null) {       // the owner's private build only
+            LinearLayout root = card();
+            root.addView(text(rs.title(), 18, cText, true));
+            rootDetail = text(rs.status(), 14, cText2, false);
+            rootDetail.setPadding(0, 8 * dp, 0, 0);
+            root.addView(rootDetail);
+            settingsCol.addView(root);
+        }
+
         LinearLayout off = card();
         off.addView(text("Protection is off", 18, cBad, true));
         TextView offT = text("Other apps on the phone could reach adb while it's open. Settings has the details.",
@@ -828,6 +838,7 @@ public class MainActivity extends Activity {
         styleTab(tabStatus, t == 0);
         styleTab(tabLog, t == 1);
         styleTab(tabSettings, t == 2);
+        if (t == 2) refreshRoot();
         shownLogVersion = -1;
         refresh();
     }
@@ -837,6 +848,15 @@ public class MainActivity extends Activity {
     private void refresh() {
         if (showingLog) refreshLog(); else refreshStatus();
         refreshTaps();
+    }
+
+    private TextView rootDetail;
+
+    private void refreshRoot() {
+        Extras.AdbOpener rs = Extras.adbOpener(this);
+        if (rs == null || rootDetail == null) return;
+        rs.refresh(() -> rootDetail.setText(rs.status()));
+        rootDetail.setText(rs.status());
     }
 
     private void refreshTaps() {

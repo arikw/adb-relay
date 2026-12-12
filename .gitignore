@@ -14,3 +14,6 @@ phone/
 # Instructions for Claude Code sessions (kept local, not published)
 CLAUDE.md
 docs/memory/
+# The owner's private build: its additions and its signing (not published)
+app/private/
+scripts/sign-private.sh
