@@ -80,11 +80,11 @@ final class TouchOverlay {
         });
     }
 
-    private static android.graphics.Bitmap decode(byte[] png) {
+    private static android.graphics.Bitmap decode(byte[] png, int sample) {
         if (png == null || png.length <= 8) return null;
         try {
             android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
-            o.inSampleSize = 3;
+            o.inSampleSize = sample;
             return android.graphics.BitmapFactory.decodeByteArray(png, 0, png.length, o);
         } catch (Throwable e) {
             return null;
@@ -113,8 +113,8 @@ final class TouchOverlay {
      */
     static void onScreenshotPicture(byte[] png, String project) {
         Context c = app;
-        android.graphics.Bitmap shown = decode(png);   // the picture itself, made small
-        CommandLog.screenshot(project, shown);         // in the Commands tab, whether or not it's shown on screen
+        CommandLog.screenshot(project, decode(png, 2));  // in the Commands tab, whether or not it's shown on screen
+        android.graphics.Bitmap shown = decode(png, 3);   // the picture itself, made small
         if (main == null || c == null || !wanted(c) || !allowed(c)) return;
         main.post(() -> { if (ensureLayer(c)) layer.showShot(shown, project); });
     }

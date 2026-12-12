@@ -133,11 +133,11 @@ final class CommandLog {
             name = System.currentTimeMillis() + ".jpg";
             try {
                 shotsDir.mkdirs();
-                int w = Math.min(360, pic.getWidth());
+                int w = Math.min(540, pic.getWidth());     // big enough to look at, opened in full
                 android.graphics.Bitmap small = android.graphics.Bitmap.createScaledBitmap(pic, w,
                         Math.max(1, pic.getHeight() * w / pic.getWidth()), true);
                 try (FileOutputStream out = new FileOutputStream(new File(shotsDir, name))) {
-                    small.compress(android.graphics.Bitmap.CompressFormat.JPEG, 75, out);
+                    small.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, out);
                 }
             } catch (Exception e) {
                 name = null;

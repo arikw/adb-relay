@@ -89,7 +89,7 @@ public class MainActivity extends Activity {
     private int shownLogVersion = -1;
     /** null = all projects; CommandLog.UNKNOWN = unknown; else a project name. */
     private String filterProject;
-    private boolean filterRoot;
+    private boolean filterRoot, filterShots;
     private String shownFilterKey = "";
 
     @Override
@@ -827,6 +827,7 @@ public class MainActivity extends Activity {
             }
             h.shot.setImageBitmap(bm);
             h.shot.setVisibility(bm != null ? View.VISIBLE : View.GONE);
+            h.shot.setOnClickListener(bm == null ? null : x -> showShot(sf, e));
             if (e.details.isEmpty()) {
                 h.det.setVisibility(View.GONE);
             } else {
@@ -1037,7 +1038,7 @@ public class MainActivity extends Activity {
     }
 
     private void refreshLog() {
-        String key = filterProject + "|" + filterRoot;
+        String key = filterProject + "|" + filterRoot + "|" + filterShots;
         if (CommandLog.version == shownLogVersion && key.equals(shownFilterKey)) return;
         shownLogVersion = CommandLog.version;
         shownFilterKey = key;
@@ -1052,6 +1053,7 @@ public class MainActivity extends Activity {
         filterRow.removeAllViews();
         addFilterChip("All", filterProject == null, v -> { filterProject = null; refreshLog(); });
         addFilterChip("root only", filterRoot, v -> { filterRoot = !filterRoot; refreshLog(); });
+        addFilterChip("screenshots", filterShots, v -> { filterShots = !filterShots; refreshLog(); });
         for (String p : projects) {
             addFilterChip(p, p.equals(filterProject), v -> { filterProject = p; refreshLog(); });
         }
@@ -1062,6 +1064,7 @@ public class MainActivity extends Activity {
         for (CommandLog.Entry e : all) {
             if (filterProject != null && !filterProject.equals(e.project)) continue;
             if (filterRoot && !e.isRoot()) continue;
+            if (filterShots && !e.text.startsWith(CommandLog.SHOT_TEXT)) continue;
             shown.add(e);
         }
         logAdapter.items = shown;
@@ -1117,6 +1120,33 @@ public class MainActivity extends Activity {
     }
 
     private int projectColor(String p) { return CommandLog.color(p); }
+
+    /** A screenshot from the Commands tab, over the whole screen; a tap closes it. */
+    private void showShot(java.io.File f, CommandLog.Entry e) {
+        android.graphics.Bitmap bm = android.graphics.BitmapFactory.decodeFile(f.getPath());
+        if (bm == null) return;
+        android.app.Dialog d = new android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setGravity(Gravity.CENTER);
+        col.setBackgroundColor(0xFF000000);
+        col.setPadding(12 * dp, 12 * dp, 12 * dp, 12 * dp);
+        TextView cap = text((CommandLog.UNKNOWN.equals(e.project) ? "unknown" : e.project) + " · "
+                + (DateUtils.isToday(e.time) ? new java.text.SimpleDateFormat("HH:mm:ss")
+                : new java.text.SimpleDateFormat("dd/MM HH:mm:ss")).format(new Date(e.time)), 14, 0xFFFFFFFF, true);
+        cap.setGravity(Gravity.CENTER);
+        cap.setPadding(0, 0, 0, 10 * dp);
+        col.addView(cap);
+        android.widget.ImageView iv = new android.widget.ImageView(this);
+        iv.setImageBitmap(bm);
+        iv.setAdjustViewBounds(true);
+        iv.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        col.addView(iv, new LinearLayout.LayoutParams(-1, 0, 1));
+        col.setOnClickListener(x -> d.dismiss());
+        iv.setOnClickListener(x -> d.dismiss());
+        d.setContentView(col);
+        d.show();
+    }
 
     private LinearLayout column(int l, int t, int r, int b) {
         LinearLayout v = new LinearLayout(this);
