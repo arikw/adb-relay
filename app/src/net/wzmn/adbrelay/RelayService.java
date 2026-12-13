@@ -509,7 +509,11 @@ public class RelayService extends Service {
     private void openByItself() {
         Extras.AdbOpener rs = Extras.adbOpener(this);
         if (rs == null || !rs.present()) return;
-        if (!AdbSwitch.isOn(this) && !prefs(this).getBoolean(AdbSwitch.PREF_WANTED, false)) return;
+        // Wanted: switched on, or last left open. (Builds before PREF_WANTED existed: the last switch line says.)
+        boolean wanted = prefs(this).contains(AdbSwitch.PREF_WANTED)
+                ? prefs(this).getBoolean(AdbSwitch.PREF_WANTED, false)
+                : prefs(this).getString("last_switch", "").startsWith("opened");
+        if (!AdbSwitch.isOn(this) && !wanted) return;
         long now = System.currentTimeMillis();
         if (now - rootOpenTriedAt < 120_000) return;
         rootOpenTriedAt = now;
