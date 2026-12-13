@@ -173,6 +173,7 @@ public class RelayService extends Service {
             if (AdbSwitch.set(this, on, on ? "opened by hand" : "closed by hand")) {
                 lastUseAt = System.currentTimeMillis();
                 adbOpeningUntil = on ? lastUseAt + 30_000 : 0;
+                if (on) rootOpenTriedAt = 0;            // opened by hand: may open inside the phone at once
                 if (!on) hangUp();
                 retryMs = RETRY_MS;
                 poke();
@@ -499,6 +500,7 @@ public class RelayService extends Service {
 
     /** True if adbd accepts connections on 127.0.0.1:ADB_PORT (i.e. the after-reboot script has run). */
     private long rootOpenTriedAt;
+    private String rootOpenLastErr;
 
     /**
      * The owner's private build, on a phone where it can open adb by itself: adb is switched on (left on before a
@@ -518,9 +520,13 @@ public class RelayService extends Service {
         if (now - rootOpenTriedAt < 120_000) return;
         rootOpenTriedAt = now;
         String err = rs.openAdb();
+        // Right after boot the root service may not be up yet: try again in 10 s, not 2 min.
+        if (err != null && err.contains("can't be reached")) rootOpenTriedAt = now - 110_000;
         CommandLog.init(this);
-        CommandLog.announce(CommandLog.APP, err == null ? "adb opened inside the phone (" + rs.title() + ")"
-                : "couldn't open adb (" + rs.title() + "): " + err);
+        if (err == null || !err.equals(rootOpenLastErr))    // a repeated failure is logged once
+            CommandLog.announce(CommandLog.APP, err == null ? "adb opened inside the phone (" + rs.title() + ")"
+                    : "couldn't open adb (" + rs.title() + "): " + err);
+        rootOpenLastErr = err;
         if (err == null) adbOpeningUntil = System.currentTimeMillis() + 30_000;
     }
 
